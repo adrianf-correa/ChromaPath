@@ -1,0 +1,121 @@
+--- a/src/color_clusters/builder.rs
++++ b/src/color_clusters/builder.rs
+@@ -509,6 +509,41 @@
+             };
+             let hollow = (self.hollow)(self, self.get_cluster(index), &infos);
+ 
++            let local_mode = std::env::var("CHROMAPATH_PATCH").unwrap_or_default();
++            if !deepen && infos[0].diff > 0 && local_mode.starts_with("local-") {
++                if let Some(parts) = self.local_partition(index, &infos, &local_mode) {
++                    let count: usize = parts.iter().map(|(_, pixels)| pixels.len()).sum();
++                    assert_eq!(count, cur_area);
++                    if std::env::var_os("CHROMAPATH_PROBE_LOG").is_some() {
++                        let destinations = parts.iter().map(|(id, px)| format!("[{},{}]", id.0, px.len())).collect::<Vec<_>>().join(",");
++                        eprintln!("{{\"event\":\"local_split\",\"from\":{},\"area\":{},\"destinations\":[{}],\"coverage\":true,\"attached\":true}}", index.0, count, destinations);
++                    }
++                    for (target, pixels) in parts {
++                        let old_area = self.clusters[target.0 as usize].area();
++                        let pos = self.cluster_areas.binary_search_by_key(&old_area, |a| a.area).unwrap();
++                        self.cluster_areas[pos].count -= 1;
++                        let mut part = Cluster::new();
++                        for pixel in pixels {
++                            assert_eq!(self.cluster_indices[pixel as usize].0, index.0);
++                            part.add(pixel, &self.get_pixel(pixel).unwrap(), (pixel % self.width) as i32, (pixel / self.width) as i32);
++                            self.cluster_indices[pixel as usize] = target;
++                        }
++                        let dest = &mut self.clusters[target.0 as usize];
++                        dest.sum.merge(&part.sum);
++                        dest.residue_sum.merge(&part.sum);
++                        dest.rect.merge(part.rect);
++                        dest.indices.extend(part.indices);
++                        let new_area = dest.area();
++                        match self.cluster_areas.binary_search_by_key(&new_area, |a| a.area) {
++                            Ok(pos) => self.cluster_areas[pos].count += 1,
++                            Err(pos) => self.cluster_areas.insert(pos, Area { area: new_area, count: 1 }),
++                        }
++                    }
++                    self.clusters[index.0 as usize] = Cluster::new();
++                    continue;
++                }
++            }
++
+             // CHROMAPATH: observation only; no decisions changed.
+             if std::env::var_os("CHROMAPATH_PROBE_LOG").is_some() {
+                 let watch: u32 = std::env::var("CHROMAPATH_WATCH").unwrap_or_default().parse().unwrap_or(u32::MAX);
+@@ -556,6 +591,75 @@
+         self.iteration as usize == self.cluster_areas.len()
+     }
+ 
++    // Experimental partition of a rejected leaf only. No new output layer,
++    // no deleted pixels, and every assigned pixel has a 4-connected path to
++    // an existing destination. Parents with preserved child layers are excluded.
++    fn local_partition(&self, index: ClusterIndex, infos: &[NeighbourInfo], mode: &str) -> Option<Vec<(ClusterIndex, Vec<u32>)>> {
++        use std::cmp::Reverse;
++        use std::collections::{BinaryHeap, BTreeMap};
++        let source = self.get_cluster(index);
++        let min_area: usize = std::env::var("CHROMAPATH_MIN_AREA").ok()?.parse().ok()?;
++        if min_area == 0 || (mode == "local-long" && source.area() <= min_area) { return None; }
++        if source.area() < 2 || source.depth != 0 || !source.holes.is_empty()
++            || source.sum != source.residue_sum || source.sum.counter as usize != source.area()
++            || source.perimeter_internal(self) as usize != source.area()
++            || source.indices.iter().any(|&p| self.cluster_indices[p as usize] != index) { return None; }
++        let candidates: Vec<_> = infos.iter().filter(|info| {
++            let other = self.get_cluster(info.index);
++            other.area() >= source.area() && (other.perimeter_internal(self) as usize) < other.area()
++        }).collect();
++        if candidates.len() < 2 { return None; }
++        let adjacent = |p: u32| {
++            let (x,y) = (p % self.width, p / self.width);
++            [(x>0).then(||p-1), (x+1<self.width).then(||p+1),
++             (y>0).then(||p-self.width), (y+1<self.height).then(||p+self.width)]
++        };
++        let mut queue = BinaryHeap::new();
++        for &p in &source.indices {
++            for info in &candidates {
++                if !adjacent(p).into_iter().flatten().any(|q| self.cluster_indices[q as usize] == info.index) { continue; }
++                let mut contact = 0i32;
++                if mode == "local-contact" {
++                    let (x,y) = ((p % self.width) as i32, (p / self.width) as i32);
++                    for dy in -1..=1 { for dx in -1..=1 {
++                        let (xx,yy) = (x+dx,y+dy);
++                        if xx>=0 && yy>=0 && xx<(self.width as i32) && yy<(self.height as i32)
++                            && self.cluster_indices[(yy as u32*self.width+xx as u32) as usize] == info.index { contact+=1; }
++                    }}
++                }
++                queue.push(Reverse((0u32, -contact, info.diff, info.index.0, p)));
++            }
++        }
++        let mut assigned = HashMap::new();
++        while let Some(Reverse((distance, contact, diff, target, p))) = queue.pop() {
++            if assigned.contains_key(&p) { continue; }
++            assigned.insert(p, target);
++            for q in adjacent(p).into_iter().flatten() {
++                if self.cluster_indices[q as usize] == index && !assigned.contains_key(&q) {
++                    queue.push(Reverse((distance+1, contact, diff, target, q)));
++                }
++            }
++        }
++        if assigned.len() != source.area() { return None; }
++        let mut attached = std::collections::HashSet::new();
++        let mut flood = std::collections::VecDeque::new();
++        for &p in &source.indices {
++            if adjacent(p).into_iter().flatten().any(|q| self.cluster_indices[q as usize].0 == assigned[&p]) {
++                attached.insert(p); flood.push_back(p);
++            }
++        }
++        while let Some(p) = flood.pop_front() {
++            for q in adjacent(p).into_iter().flatten() {
++                if assigned.get(&q) == assigned.get(&p) && attached.insert(q) { flood.push_back(q); }
++            }
++        }
++        assert_eq!(attached.len(), source.area(), "partition detached from destination");
++        let mut parts = BTreeMap::<u32, Vec<u32>>::new();
++        // Retain raster/index order for deterministic sums and contour extraction.
++        for &p in &source.indices { parts.entry(assigned[&p]).or_default().push(p); }
++        Some(parts.into_iter().map(|(id,px)| (ClusterIndex(id),px)).collect())
++    }
++
+     pub fn merge_cluster_into(&mut self, from: ClusterIndex, to: ClusterIndex, deepen: bool, hollow: bool) {
+         if !deepen {
+             let residue_sum = self.clusters[from.0 as usize].residue_sum;
+

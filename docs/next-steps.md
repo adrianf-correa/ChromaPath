@@ -73,30 +73,57 @@ a franja; watershed zera o coral externo, mas muda outras geometrias e transform
 o fundo transparente do cubo em preto opaco. **Não migrar automaticamente.**
 Zerar o coral não eliminou todas as faixas intermediárias da borda.
 
-**Próximo trabalho exato: propriedade local da faixa fina, antes do merge.**
+**Divisão espacial testada em 08/09: melhora parcial, ainda rejeitada.**
 
-1. Retomar `tools/backend_probe/README.md` e os relatórios `geometry-v1`,
-   `alpha3-final` e `regressions-alpha3` em `outputs/backend-investigation`.
-   A sonda com o candidato desligado deve continuar igual ao controle nativo.
-2. Usar `seam-192-phase0.5`, pixel `(20,40)` e cadeia de regiões 499→502→426.
-   Investigar como separar trechos de uma faixa que tocam pares de regiões
-   diferentes, preservando a cobertura local antes de decidir sua absorção.
-   Não repetir a simples troca de destino global já rejeitada.
-3. Antes de implementar uma solução maior, criar contraexemplos com faixa de
-   antialias, linha fina legítima, ponta e junção de três regiões. A regra deve
-   preservar detalhes e topologia sem desativar a limpeza de speckles.
-4. Exigir zero no teste geométrico `tools.check_backend_fringe`, mas também
-   ausência de novos resíduos/frestas e não piora de silhuetas, pontas, diagonais,
-   cores e transparência. Repetir as 24 geometrias, suíte e casos anteriores.
-5. Se isso exigir reescrever a segmentação, parar antes de criar uma fork grande
-   e levar a reprodução mínima à discussão de solução upstream (não enviar nada
-   automaticamente). Watershed fica como alternativa experimental com os bloqueios
-   documentados; não é uma correção pronta para incorporar.
+A sonda agora consegue repartir uma folha rejeitada entre destinos locais,
+com cobertura completa e verificação de caminhos de quatro vizinhos até o destino.
+Foram comparados geodésico, contato 3×3 e geodésico restrito a regiões maiores
+que `filter_speckle²` (`local-long`). A última opção foi a mais conservadora:
+mantém exatamente os 12 casos de pontas/diagonais e zera o coral indevido no
+mapa segmentado das seis seams. Não está pronta para produção.
 
-A suíte atual tem **47 testes aprovados** e os **36 SVGs anteriores seguem byte
-a byte iguais**. Nenhum arquivo de produção foi alterado nesta investigação.
-Os candidatos em `tools/edge_mixture.py` e no patch da sonda existem somente
-para reprodução das hipóteses rejeitadas; não conectá-los ao produto.
+Dois bloqueios foram confirmados:
+
+- `thin-neck-96-phase0`: todos os candidatos apagam uma ponte legítima, passando
+  de uma região azul conectada para duas. A vaca também perde a continuidade de
+  contornos finos. **Cada trecho ligado ao destino não garante conectividade
+  do desenho.** A proteção por área, sozinha, não distingue faixa de linha.
+- Mesmo com a segmentação sem coral externo, o spline conservador reintroduz
+  5,0625 / 10,0625 / 20,125 px² nas fases 0,5. A ablação com contornos pixel,
+  mantendo as máscaras RGBA idênticas, dá zero. Não adotar modo pixel como solução.
+
+**Próximo trabalho exato: proteger pontes e continuidade antes da divisão local.**
+
+1. Retomar `tools/backend_probe/README.md` e os relatórios `local-geometry-final`,
+   `local-counterexamples-final`, `local-regressions-final` e `local-contours-final`
+   em `outputs/backend-investigation`. Usar o patch adicional
+   `visioncortex-0.8.10-local-split.patch`; o controle desligado deve seguir exato.
+2. Partir de `local-long`, sem ampliar sua aplicação aos componentes pequenos.
+   Formular um veto/proteção topológica que impeça a partição de apagar pontes
+   ou fragmentar traços legítimos. Primeiro provar no caso thin-neck e em linhas
+   finas, mantendo seam como controle positivo. Não retunar cores ou suavização.
+3. Não usar apenas o número de componentes do destino antes/depois de adicionar
+   pixels: o teste precisa considerar a ligação que a própria faixa preservaria
+   entre partes do desenho. Evitar também manter todo traço fino indiscriminadamente,
+   pois isso reintroduziria resíduos. Comparar contra a referência, não preservar
+   o falso furo coral do controle como se fosse topologia correta.
+4. Exigir preservação da ponte, linhas, contornos da vaca, losangos e estrela,
+   além dos 24 casos geométricos e 18 contraexemplos já criados. Rodar
+   `tools.local_split_acceptance`: atualmente os três candidatos reprovam.
+5. Só se a partição passar nesses testes, abrir um experimento limitado sobre
+   contornos compartilhados/âncoras de junção antes do spline. O resíduo que surge
+   depois das curvas não deve ser compensado com preenchimentos, Delta E ou
+   pós-processamento por cor. Não trocar o backend nesta etapa.
+6. Não integrar ao produto sem passar no teste de franja **do SVG**, topologia,
+   cobertura local, silhueta, limpeza e detalhes. Se a proteção exigir reescrever
+   a segmentação, parar antes de uma fork ampla e delimitar a mudança seguinte.
+
+A suíte atual tem **55 testes aprovados com Rust/Node habilitados** (três testes
+opcionais de integração; sem as ferramentas, ficam explicitamente ignorados).
+Os **36 SVGs de produção seguem byte a byte iguais**. Suíte verde valida as
+ferramentas e controles; o gate de aceitação do candidato continua vermelho.
+Nenhum arquivo de produção foi alterado. Os patches e ferramentas experimentais
+não devem ser conectados ao produto. Não houve commit ou push automático.
 
 Os comprimentos 6–10 ficam para uma rodada posterior com mais curvas pequenas
 e casos reais. A referência de cor Delta E 8, quinas 45 e VTracer 0.6.15 continuam

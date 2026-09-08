@@ -116,3 +116,73 @@ Os 12 casos anteriores podem ser repetidos com `tools.backend_regressions`:
 O modo controle exige igualdade dos 36 SVGs. Em um processo com a alpha carregada,
 adicione `--control PASTA_DO_CONTROLE`: compara renders, cores e caminhos. Alguns
 samples são locais/não públicos; não inventar ground truth vetorial para eles.
+
+## Divisão espacial da faixa — continuação de 08/09
+
+`visioncortex-0.8.10-local-split.patch` é aplicado **depois** do patch anterior.
+Preparação em uma árvore nova: `python -m tools.backend_probe.prepare --local`
+(sem `--alpha`; esta investigação não usa outro backend). Para verificar offline
+a aplicação sem tocar na árvore utilizada, use `--cache outputs/backend-investigation
+--offline --root outputs/backend-investigation/OUTRA_PASTA --local`.
+
+Foram comparadas três opções, exclusivamente na sonda:
+
+- `local-geodesic`: propagação por quatro vizinhos **dentro da região rejeitada**,
+  iniciada onde ela toca regiões sólidas; menor distância primeiro, depois a
+  diferença/ID que o backend já utiliza para desempatar.
+- `local-contact`: mesma propagação, priorizando, nos empates de distância, o
+  contato da semente com o destino numa janela 3×3; depois diferença/ID.
+- `local-long`: geodésico, mas apenas quando a área supera o limite de speckles
+  ao quadrado. Componentes pequenos ficam com a decisão original.
+
+Só regiões folha rejeitadas e integralmente ativas podem ser repartidas. Regiões
+com camadas filhas, furos registrados ou soma residual diferente são excluídas.
+Destinos precisam ser sólidos e ter área pelo menos igual à origem, preservando
+a ordem da fila por áreas. Caso algum pixel não alcance uma semente, toda a
+operação volta ao merge original. Filtro zero não ativa a divisão.
+
+Uma busca independente verifica que todos os pixels reassociados se ligam ao
+destino; contagens verificam cobertura exata. **Isso não preserva automaticamente
+a conectividade semântica do desenho:** o contraexemplo thin-neck perde sua ponte.
+Não interpretar `attached=true` no log como aprovação de topologia final.
+
+```powershell
+python -m tools.backend_experiment --local --node node --wasm outputs/backend-investigation/target-local/wasm32-wasip1/release/chromapath-backend-probe.wasm --output outputs/backend-investigation/local-geometry-repeat
+python -m tools.backend_experiment --local --counterexamples --node node --wasm outputs/backend-investigation/target-local/wasm32-wasip1/release/chromapath-backend-probe.wasm --output outputs/backend-investigation/local-counterexamples-repeat
+python -m tools.backend_regressions --baseline outputs/geometry-baseline-20260908/baseline.json --node node --local-wasm outputs/backend-investigation/target-local/wasm32-wasip1/release/chromapath-backend-probe.wasm --output outputs/backend-investigation/local-regressions-repeat
+```
+
+Compilar antes, com o mesmo comando da preparação e
+`CARGO_TARGET_DIR=outputs/backend-investigation/target-local`. A comparação real
+gera novamente os 36 SVGs de produção e exige igualdade com a baseline. Só depois
+executa os candidatos. Não carrega a alpha nem modifica o pré/pós-processamento.
+
+`tools.local_split_contours` faz uma ablação separada: mesma partição, contorno
+pixel versus spline. `CHROMAPATH_TRACE_MODE=pixel` só é consumido pela sonda; não
+é recomendação de configuração do produto. A máscara RGBA precisa ser idêntica
+entre os dois modos. O SVG pixel zera a franja, mas perde suavidade; o spline
+reintroduz 5,0625 / 10,0625 / 20,125 px² nas fases 0,5 do candidato conservador.
+
+Aceitação ampla (atualmente termina com **exit 1**, candidato rejeitado):
+
+```powershell
+python -m tools.local_split_acceptance outputs/backend-investigation/local-geometry-repeat/report.json outputs/backend-investigation/local-counterexamples-repeat/report.json --variant long
+```
+
+O gate usa a topologia da referência para não tratar a remoção do falso anel
+coral como regressão; separa mapa segmentado de SVG renderizado. Também mede
+silhueta máxima, cobertura local e franja. Nenhum dos três candidatos passou.
+
+Testes opcionais que executam Rust de verdade, além dos testes Python usuais:
+
+```powershell
+$env:CHROMAPATH_TEST_NODE = 'node'
+$env:CHROMAPATH_LOCAL_WASM = 'outputs/backend-investigation/target-local/wasm32-wasip1/release/chromapath-backend-probe.wasm'
+python -m unittest discover -s tests -v
+```
+
+Sem essas variáveis, somente os três testes de integração são explicitamente
+ignorados. Os demais testes do detector/topologia continuam rodando. Suíte verde
+valida ferramentas e controles, **não aprova o patch**: o gate de aceitação
+continua vermelho. O fonte original e o patch local foram reconstruídos offline
+e comparados, sem substituir o pacote Python instalado.

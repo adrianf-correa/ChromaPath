@@ -14,9 +14,11 @@ from src.svg_analysis import analyze_svg
 from src.svg_postprocess import simplify_svg_colors
 from src.vectorize import preprocess_image
 from tools.geometry_experiment import render
+from tools.backend_probe.inspect import probe
+from tools.local_split_metrics import audit_split_events
 
 
-def run(baseline, output, node, control=None):
+def run(baseline, output, node, control=None, local_wasm=None):
     reports = json.loads(baseline.read_text())["reports"]
     output.mkdir(parents=True, exist_ok=False)
     rows, jobs = [], []
@@ -34,6 +36,29 @@ def run(baseline, output, node, control=None):
             path = result["chromapath"]["path"]
             variants["control"] = dict(**analyze_svg(path), svg=str(path),
                                        sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+            if local_wasm:
+                image = preprocess_image(prepared)
+                rgba = directory / "input.rgba"
+                rgba.write_bytes(image.tobytes())
+                for name, patch in (("native-probe", ""), ("geodesic", "local-geodesic"),
+                                    ("contact", "local-contact"), ("long", "local-long")):
+                    stem = directory / name
+                    raw = probe(node, local_wasm, rgba, image.size, prep["filter_speckle"], stem, patch, 0)
+                    if name == "native-probe":
+                        assert raw == result["prepared"]["path"].read_text(encoding="utf-8"), source
+                    final = simplify_svg_colors(raw)[0]
+                    path = directory / f"{name}-final.svg"
+                    path.write_text(final, encoding="utf-8")
+                    variants[name] = dict(**analyze_svg(path), svg=str(path),
+                                         sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+                                         split_audit=audit_split_events(stem.with_suffix(".jsonl")))
+                    variants[name]["segmented_alpha_identical"] = (
+                        stem.with_suffix(".rgba").read_bytes()[3::4] ==
+                        (directory / "native-probe.rgba").read_bytes()[3::4])
+                    variants[name]["segmented_coverage_identical"] = all(
+                        (a == 0) == (b == 0) for a, b in zip(
+                            stem.with_suffix(".rgba").read_bytes()[3::4],
+                            (directory / "native-probe.rgba").read_bytes()[3::4]))
         else:
             assert vtracer.__version__ == "1.0.0-alpha.3"
             image = preprocess_image(prepared)
@@ -55,9 +80,9 @@ def run(baseline, output, node, control=None):
         rows.append(dict(case=source.stem, input=str(source), preprocessing=prep, variants=variants))
         print("Compared", source.stem, {k:(v["paths"],v["colors"]) for k,v in variants.items()}, flush=True)
     renderer = render(node, output, "traces", jobs)
-    if control:
+    if control or local_wasm:
         for row in rows:
-            with Image.open(control / row["case"] / "control.png") as image:
+            with Image.open((control or output) / row["case"] / "control.png") as image:
                 reference = np.asarray(image.convert("RGB"), dtype=np.int16)
             for name, stats in row["variants"].items():
                 with Image.open(output / row["case"] / f"{name}.png") as image:
@@ -78,5 +103,6 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--node", required=True)
     parser.add_argument("--control", type=Path)
+    parser.add_argument("--local-wasm", type=Path)
     args = parser.parse_args()
-    run(args.baseline, args.output, args.node, args.control)
+    run(args.baseline, args.output, args.node, args.control, args.local_wasm)

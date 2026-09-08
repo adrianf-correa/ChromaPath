@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 
 
-def probe(node, wasm, rgba, size, speckle, output, patch="", watch=None):
+def probe(node, wasm, rgba, size, speckle, output, patch="", watch=None, trace_mode=None):
     def wasi_path(path):
         # Node reads the wasm on the host; file arguments belong to the single
         # WASI preopen. Also accept absolute paths inside this repository.
@@ -15,6 +15,10 @@ def probe(node, wasm, rgba, size, speckle, output, patch="", watch=None):
     env = {k: v for k, v in os.environ.items() if not k.startswith("CHROMAPATH_")}
     if patch:
         env["CHROMAPATH_PATCH"] = patch
+    if trace_mode is not None:
+        if trace_mode != "pixel":
+            raise ValueError("Only the diagnostic pixel contour mode is supported")
+        env["CHROMAPATH_TRACE_MODE"] = trace_mode
     if watch is not None:
         env.update(CHROMAPATH_PROBE_LOG="1", CHROMAPATH_WATCH=str(watch))
     result = subprocess.run([

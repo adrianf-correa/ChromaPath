@@ -13,7 +13,7 @@ import urllib.request
 import zipfile
 
 
-def prepare(root, cache, alpha=False, offline=False):
+def prepare(root, cache, alpha=False, offline=False, local=False):
     root = root.resolve()
     root.mkdir(parents=True, exist_ok=True)
     cache = cache.resolve() if cache else root
@@ -51,6 +51,11 @@ def prepare(root, cache, alpha=False, offline=False):
     for extra in (["--check"], []):
         subprocess.run(["git", "apply", "--no-index", *extra, str(patch)], cwd=upstream, check=True)
     print("Applied isolated instrumentation and two rejected experimental candidates")
+    if local:
+        patch = Path(__file__).with_name("visioncortex-0.8.10-local-split.patch").resolve()
+        for extra in (["--check"], []):
+            subprocess.run(["git", "apply", "--no-index", *extra, str(patch)], cwd=upstream, check=True)
+        print("Applied isolated local partition experiment")
 
 
 if __name__ == "__main__":
@@ -59,5 +64,6 @@ if __name__ == "__main__":
     parser.add_argument("--cache", type=Path)
     parser.add_argument("--alpha", action="store_true")
     parser.add_argument("--offline", action="store_true")
+    parser.add_argument("--local", action="store_true")
     args = parser.parse_args()
-    prepare(args.root, args.cache, args.alpha, args.offline)
+    prepare(args.root, args.cache, args.alpha, args.offline, args.local)

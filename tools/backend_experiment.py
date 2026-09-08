@@ -19,19 +19,23 @@ from tools.fringe_experiment import fringe_metrics, trace
 from tools.geometry_experiment import read_labels, render
 from tools.geometry_fixtures import PALETTE, SCENES, reference_svg
 from tools.geometry_metrics import geometry_metrics, palette_labels, path_complexity
+from tools.local_split_metrics import topology, audit_split_events
 
 
-def run(output, node, wasm, seam_only=False):
+def run(output, node, wasm, seam_only=False, local=False, counterexamples=False):
     # WASI paths are relative to the repository preopen, not Windows drive paths.
     output.mkdir(parents=True, exist_ok=False)
     cases, jobs = [], []
-    for scene in (["seam"] if seam_only else SCENES):
+    scenes, fixture = SCENES, reference_svg
+    if counterexamples:
+        from tools.local_split_fixtures import SCENES as scenes, reference_svg as fixture
+    for scene in (["seam"] if seam_only else scenes):
         for size in (96, 192, 384):
             for phase in (0., .5):
                 directory = output / f"{scene}-{size}-phase{phase:g}"
                 directory.mkdir()
                 source = directory / "reference.svg"
-                source.write_text(reference_svg(scene, size, phase), encoding="utf-8")
+                source.write_text(fixture(scene, size, phase), encoding="utf-8")
                 for filename, scale in (("input.png", 1), ("reference.png", 4)):
                     jobs.append(dict(input=str(source.resolve()), output=str((directory / filename).resolve()), scale=scale))
                 cases.append((scene, size, phase, directory))
@@ -45,10 +49,13 @@ def run(output, node, wasm, seam_only=False):
         native = trace(image, prep["filter_speckle"])
         (directory / "native.svg").write_text(native, encoding="utf-8")
         variants = {}
-        for name, patch in (("control", ""), ("solid", "solid-neighbour"), ("contact", "boundary-contact")):
+        choices = (("control", ""), ("geodesic", "local-geodesic"), ("contact", "local-contact"),
+                   ("long", "local-long")) if local else (
+            ("control", ""), ("solid", "solid-neighbour"), ("contact", "boundary-contact"))
+        for name, patch in choices:
             stem = directory / name
             raw = probe(node, wasm, rgba, image.size, prep["filter_speckle"], stem, patch,
-                        round(size * 40 / 192) * size + round(size * 20 / 192) if scene == "seam" else None)
+                        round(size * 40 / 192) * size + round(size * 20 / 192) if scene == "seam" else (0 if local else None))
             if name == "control" and stem.with_suffix(".svg").read_bytes() != native.encode("utf-8"):
                 raise AssertionError(f"Rust control differs from installed VTracer: {directory}")
             final, delta = simplify_svg_colors(raw)
@@ -58,6 +65,11 @@ def run(output, node, wasm, seam_only=False):
             segmented.save(directory / f"{name}-segmented.png")
             variants[name] = dict(delta_e=delta, bytes=len(final.encode()), **path_complexity(final),
                                   raw_equals_final=raw == final)
+            segment_labels = palette_labels(np.asarray(segmented.convert("RGB")), PALETTE)
+            variants[name]["segmented_topology"] = topology(segment_labels)
+            variants[name]["uncovered_raster_pixels"] = int(np.count_nonzero(np.asarray(segmented)[:,:,3] == 0))
+            if local:
+                variants[name]["split_audit"] = audit_split_events(stem.with_suffix(".jsonl"))
             if scene == "seam":
                 variants[name]["segmented_fringe"] = fringe_metrics(
                     palette_labels(np.asarray(segmented.convert("RGB")), PALETTE), size, phase, 1)
@@ -69,13 +81,15 @@ def run(output, node, wasm, seam_only=False):
     for row in rows:
         directory = output / row["case"]
         reference = read_labels(directory / "reference.png")
+        row["reference_topology"] = topology(reference)
         for name, stats in row["variants"].items():
             actual = read_labels(directory / f"{name}-final.png")
             stats.update(geometry_metrics(reference, actual, 4))
+            stats["rendered_topology"] = topology(actual)
             if row["scene"] == "seam":
                 stats["fringe"] = fringe_metrics(actual, row["size"], row["phase"], 4)
             stats["local"] = {}
-            for region, box in SCENES[row["scene"]]["regions"].items():
+            for region, box in scenes[row["scene"]]["regions"].items():
                 left, top, right, bottom = [round((v * row["size"] / 192 + row["phase"]) * 4) for v in box]
                 ref_roi, act_roi = reference[top:bottom, left:right], actual[top:bottom, left:right]
                 stats["local"][region] = dict(
@@ -95,5 +109,7 @@ if __name__ == "__main__":
     parser.add_argument("--node", required=True)
     parser.add_argument("--wasm", type=Path, required=True)
     parser.add_argument("--seam-only", action="store_true")
+    parser.add_argument("--local", action="store_true")
+    parser.add_argument("--counterexamples", action="store_true")
     args = parser.parse_args()
-    run(args.output, args.node, args.wasm, args.seam_only)
+    run(args.output, args.node, args.wasm, args.seam_only, args.local, args.counterexamples)

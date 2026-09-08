@@ -11,6 +11,7 @@ fn main() {
     let width: usize = args[2].parse().unwrap();
     let height: usize = args[3].parse().unwrap();
     let speckle: usize = args[4].parse().unwrap();
+    env::set_var("CHROMAPATH_MIN_AREA", (speckle * speckle).to_string());
     let mut pixels = fs::read(&args[1]).unwrap();
     assert_eq!(pixels.len(), width * height * 4);
     let mut transparent = 0;
@@ -39,11 +40,14 @@ fn main() {
         hollow_neighbours: 1, key_color: key, keying_action: KeyingAction::Discard,
     }, image).run();
     let view = clusters.view();
+    let path_mode = if env::var("CHROMAPATH_TRACE_MODE").as_deref() == Ok("pixel") {
+        PathSimplifyMode::None
+    } else { PathSimplifyMode::Spline };
     fs::write(&args[6], view.to_color_image().pixels).unwrap();
     let mut svg = format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- Generator: visioncortex VTracer 0.6.12 -->\n<svg version=\"1.1\" xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\">\n", width, height);
     for &index in view.clusters_output.iter().rev() {
         let cluster = view.get_cluster(index);
-        let paths = cluster.to_compound_path(&view, false, PathSimplifyMode::Spline,
+        let paths = cluster.to_compound_path(&view, false, path_mode,
             45.0_f64.to_radians(), 4.0, 10, 45.0_f64.to_radians());
         let (data, offset) = paths.to_svg_string(true, PointF64::default(), None);
         svg.push_str(&format!("<path d=\"{}\" fill=\"{}\" transform=\"translate({},{})\"/>\n",

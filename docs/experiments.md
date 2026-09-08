@@ -607,3 +607,198 @@ Artefatos desta sessão (outputs ignorados; scripts e patch versionáveis):
 alterados. Não houve commit nem push automático. Próxima investigação: formular
 uma atribuição **local** da faixa fina, com teste de topologia e cobertura, antes
 de permitir sua absorção global; não repetir os dois seletores já rejeitados.
+
+## 2026-09-08 — Divisão espacial antes do merge: viável parcialmente, não aprovada
+
+### Escopo e hipótese
+
+Retomada a partir de `5406242`, com árvore limpa e 47 testes aprovados. Nesta
+rodada não foram revisitados outros backends, Delta E, simplificação de cores
+nem os dois seletores globais já rejeitados. O pré/pós-processamento e todos os
+parâmetros de produção permaneceram iguais.
+
+Hipótese: **se uma faixa rejeitada tocar vizinhos diferentes em trechos diferentes,
+uma propagação restrita à própria faixa pode repartir seus pixels entre destinos
+locais, impedindo que o coral herde uma borda distante.** Não basta trocar o único
+destino do merge: é preciso transferir subconjuntos diferentes de pixels.
+
+Implementação experimental adicional:
+`tools/backend_probe/visioncortex-0.8.10-local-split.patch`, aplicado depois do patch
+de instrumentação anterior. O pacote Python instalado continua intacto. A fonte
+foi reconstruída offline e comparada com a usada na compilação.
+
+### Operação implementada e limites de segurança
+
+Em `BuilderImpl::stage_2`, **depois da decisão original de rejeição** (`!deepen`)
+e antes de `merge_cluster_into`, a sonda chama `local_partition`. Ela só considera:
+
+- região fina com pelo menos dois pixels, perímetro igual à área e diferença não
+  nula ao vizinho original; filtro zero não ativa o experimento;
+- região folha, sem camadas filhas/furos registrados, com todos os seus pixels
+  ainda ativos e soma residual igual à soma total;
+- pelo menos dois vizinhos sólidos, com área não inferior à origem. Essa restrição
+  mantém a fila crescente de áreas válida, mas limita a generalidade da proposta.
+
+Pixels da faixa que tocam um destino por quatro vizinhos são sementes. Uma fila
+de prioridade propaga cada destino **somente por pixels da origem**. Agrupam-se
+os pixels pelo destino vencedor; cada grupo pode conter trechos separados, mas
+cada trecho precisa se ligar ao destino por um caminho de quatro vizinhos.
+Se faltar uma semente acessível para qualquer pixel, volta-se ao merge original,
+sem aplicar uma partição parcial.
+
+Uma segunda busca verifica a ligação de cada pixel ao destino. A transferência
+confere a contagem total, atualiza índices, somas/resíduos, retângulos e fila de
+áreas dos destinos, depois esvazia a origem. Não cria camadas extras, não deixa
+pixels sem dono e não altera `patch_good` ou os limites de speckles.
+
+**Limite importante:** ligação de cada trecho ao destino não prova conectividade
+do desenho final. Uma ponte legítima pode ser entregue ao fundo e deixar de unir
+dois lobos de uma forma. Isso foi observado, não apenas levantado como risco.
+
+### Critérios comparados
+
+| Variante | Critério local | Aplicação |
+| --- | --- | --- |
+| Controle | região inteira para o vizinho escolhido pelo backend | original |
+| `geodesic` | menor distância dentro da faixa a uma semente adjacente | toda folha elegível |
+| `contact` | mesma distância; desempate por contato da semente em janela 3×3 | toda folha elegível |
+| `long` | geodésico | apenas área maior que `filter_speckle²` |
+
+Depois dos critérios geométricos, os empates usam a diferença RGB/ID já utilizada
+pelo backend. Não há nova tolerância de cor, pintura de borda, exceção por nome
+ou mudança de parâmetros de traçado. O corte de `long` é o próprio limite de
+speckles existente (16 na fixture), não um limiar ajustado à imagem.
+
+No caso 192/fase0,5, `long` fez cinco operações. Exemplos dos logs:
+
+- região 273, 76 pixels → branco 2: 1, azul 348: 1, coral 426: 74;
+- região 499, 229 pixels → branco 2: 228, coral 426: 1.
+
+A cadeia antiga 499→502→426 deixa de transferir toda a faixa externa ao coral.
+Os IDs/tamanhos mudam durante o ensaio porque as primeiras repartições já mudam
+as fusões seguintes; não comparar IDs como se o estado ainda fosse o controle.
+
+### Franja: resultado antes e depois das curvas
+
+Nas seis seams, os três candidatos zeraram o coral indevido **no mapa segmentado**.
+Todos os 42 casos controlados (24 antigos + 18 novos) mantiveram cobertura raster
+completa. Entretanto, o SVG spline não passou no teste final da franja:
+
+| Tamanho, fase 0,5 | Controle SVG | Geodésico SVG | Contato SVG | Conservador SVG |
+| --- | ---: | ---: | ---: | ---: |
+| 96 | 96,0000 | 0 | 0 | 5,0625 |
+| 192 | 183,2500 | 10,0625 | 10,3750 | 10,0625 |
+| 384 | 363,3750 | 20,1250 | 20,6250 | 20,1250 |
+
+Unidade: px² da entrada, nas mesmas ROIs externas, render a 4×. Nas fases zero,
+a franja medida é zero em todas as opções. A opção conservadora reduz cerca de
+95% do coral externo nas fases fracionárias, mas não atende ao critério de zero.
+
+Para separar partição de ajuste de curvas, foi feita uma **ablação diagnóstica**:
+`tools/local_split_contours.py` gera contorno pixel e spline da mesma partição
+`local-long`. As seis máscaras RGBA são idênticas entre os dois modos. Contornos
+pixel dão zero nas seis ROIs; splines dão 5,0625 / 10,0625 / 20,125 nas fases 0,5.
+Isso localiza o coral residual desta tentativa na conversão da máscara em curvas
+e no empilhamento resultante. Não foi adotado modo pixel como correção, nem
+retunada a suavização. Há pequenos componentes visuais adicionais após as curvas.
+
+O controle cria um falso anel coral ao redor do azul: sua máscara tem um furo
+que a referência não tem. Remover esse falso furo é melhoria, não regressão de
+topologia. O gate usa a referência conhecida para fazer essa distinção.
+
+### Pontas, diagonais, curvas e contraexemplos
+
+O ensaio inclui os 24 casos geométricos anteriores e três novas cenas próprias
+em 96/192/384, fases 0/0,5: linhas finas de larguras diferentes, dois lobos unidos
+por um pescoço fino e uma junção de três regiões. Fontes vetoriais reproduzíveis
+em `tools/local_split_fixtures.py`; nenhuma imagem privada é necessária para elas.
+
+- **Melhor equilíbrio: `long`.** Seus 12 SVGs de pontas/diagonais são exatamente
+  iguais ao controle. Nos 24 casos antigos, só arcs-192/fase0 aumenta o máximo
+  da silhueta, de 1,000 para 1,031 px. Há outras diferenças de área em curvas.
+- Geodésico amplo piora o máximo da silhueta em 14/24 casos; contato, em 16/24.
+  Em tips-192/fase0,5, os máximos são 2,5 px no controle, 4,257 no geodésico,
+  5,006 no contato e 2,5 no conservador. Contato 3×3 não se mostrou superior.
+- **Regressão decisiva em thin-neck-96/fase0:** todos os candidatos retiram a
+  ponte azul. O controle e a referência têm uma região conectada; os candidatos
+  têm duas. Na ROI da ponte, área descoberta passa de 0 para **21 px²**. No
+  conservador, o máximo da silhueta passa de 0,901 para **11,045 px**.
+- Em thin-lines-384/fase0,5, o conservador perde cobertura das linhas de 2 e 4
+  unidades da referência: 291 e 295 px² descobertos, respectivamente, contra
+  zero no controle dessas ROIs. O máximo da silhueta passa de 0,707 para 1,5 px.
+- Algumas linhas ainda menores já eram apagadas pelo controle; isso é uma
+  limitação anterior, não um sucesso do candidato nem uma nova regressão.
+- As junções melhoram em área total de diferença em vários casos, mas têm
+  regressões locais de cobertura/componentes. Uma média global menor não aprova
+  a solução se uma ponte, um detalhe ou uma junção piorar.
+
+O gate geométrico reprovou geodésico em 28/42 casos, contato em 31/42 e conservador
+em 11/42. Os motivos incluem franja residual, silhueta, topologia e cobertura
+local; não são simplesmente contagens de paths/cores.
+
+### Imagens anteriores e controle de produção
+
+Repetidos os 12 inputs antigos com os três candidatos, além do controle da sonda.
+Os **36 SVGs de produção foram regenerados e continuam byte a byte iguais à
+baseline**. A sonda desligada também equivale à API nativa nos 24+18+12 inputs.
+
+No conservador:
+
+- Mickey, mascotes ruidosos, losangos repetidos e estrela única têm renders
+  exatamente iguais aos respectivos controles;
+- os pares limpo/ruidoso de losangos e estrela preservam seus detalhes; não
+  reapareceram resíduos visíveis nesses casos;
+- cubo mantém 29 paths/5 fills, mas 4.454 pixels do render mudam mais que 8 em
+  algum canal; Perflex passa de 11 para 10 paths e muda 139 pixels nesse critério;
+- os mascotes limpos mudam 4.520 pixels nesse critério, apesar de manter 17/5;
+- **vaca passa de 43 para 48 paths, mantendo 8 fills; seus contornos finos claros
+  ficam fragmentados**, confirmado por inspeção visual. São 9.394 pixels com
+  diferença maior que 8. É uma regressão de detalhe, não somente de tamanho;
+- não mudou a máscara de pixels cobertos/transparentes da sonda nos 36 resultados
+  experimentais. O canal alpha médio de alguns clusters do cubo muda (719 pixels
+  no conservador), mas não cruza zero; a serialização SVG usa fill RGB e não esse
+  alpha médio. Não confundir igualdade de cobertura com igualdade de todos os
+  valores do canal alpha.
+
+Não há ground truth vetorial para os samples locais: diferenças RGB medem mudança,
+não fidelidade. A ponte perdida, as linhas descobertas e o contorno fragmentado
+são evidências específicas de regressão, além dessas contagens.
+
+### Testes, reprodução e decisão
+
+**55 testes aprovados, incluindo três integrações com Rust/Node.** Sem as
+variáveis opcionais, esses três testes são marcados como ignorados. Os novos
+testes verificam cobertura, ligação ao destino, topologia, detecção da ponte
+perdida, controle nativo exato e inatividade da partição com speckle zero.
+
+`tools.local_split_acceptance` é o gate separado de aprovação dos candidatos:
+**continua vermelho (exit 1)**. Suíte de ferramentas verde não significa patch
+aprovado. Em especial, o teste de segmentação passa enquanto a aceitação do SVG
+e dos detalhes falha. Nenhum resultado parcial foi promovido ao produto.
+
+Artefatos em `outputs/backend-investigation/`:
+
+- `local-geometry-final/report.json`: 24 controles/candidatos, logs, máscaras,
+  topologia, ROIs e renders 4×;
+- `local-counterexamples-final/report.json`: 18 contraexemplos, mesma comparação;
+- `local-regressions-final/report.json`: 12 casos reais/anteriores e 36 SVGs de
+  produção verificados; rasterizações para inspeção lado a lado;
+- `local-contours-final/report.json`: máscaras iguais, contorno pixel versus
+  spline, comprovando a origem do resíduo posterior;
+- `local-source-check/`: aplicação offline dos dois patches, fonte reproduzido;
+- instruções em `tools/backend_probe/README.md`, opção `--local`, sem dependências
+  novas de produção. O binário dos ensaios foi preservado em `target-local`; a
+  ablação usa `target-local-diagnostic`.
+
+**Conclusão:** a divisão local é viável como operação de partição e remove a
+atribuição distante na máscara da fixture, mas **os critérios testados não são
+seguros para o desenho**. Geodésico restrito a regiões maiores que o limite de
+speckles é o melhor ponto de partida, não uma correção aprovada.
+
+Próximo incremento: antes de qualquer integração, testar um veto/proteção de
+pontes e continuidade de traços finos na própria partição, usando thin-neck e
+os contornos da vaca como reprovações obrigatórias. Depois disso, se a partição
+passar, investigar restrições de contorno compartilhado para impedir que curvas
+independentes exponham a camada inferior. Não esconder resíduos com cores, não
+adotar modo pixel e não iniciar uma reescrita ampla sem um novo experimento limitado.
+Não houve commit, push ou alteração de `src/`, `main.py` ou `requirements.txt`.
