@@ -802,3 +802,520 @@ passar, investigar restrições de contorno compartilhado para impedir que curva
 independentes exponham a camada inferior. Não esconder resíduos com cores, não
 adotar modo pixel e não iniciar uma reescrita ampla sem um novo experimento limitado.
 Não houve commit, push ou alteração de `src/`, `main.py` ou `requirements.txt`.
+
+## 2026-09-09 — Proteção de pontes e barreiras: progresso parcial, sem promoção
+
+### Escopo e hipótese
+
+Continuação da divisão local, partindo de `local-long`. Nenhuma alteração no
+produto, Delta E, simplificador, watershed ou ajuste de curvas. O problema
+investigado foi a perda da ligação que uma faixa rejeitada representa, embora
+cada trecho reassociado continue ligado ao seu destino.
+
+Foi acrescentado um patch de pesquisa de aproximadamente 50 linhas ao builder:
+`tools/backend_probe/visioncortex-0.8.10-stroke-guard.patch`, aplicado depois dos
+patches de instrumentação e divisão espacial. A proteção testa uma distribuição
+ainda não aplicada e pode **vetar toda a divisão**, retomando o merge original.
+Não preserva faixas como novas camadas nem desliga a limpeza de pequenos resíduos.
+É uma hipótese geométrica para proteger conexões/barreiras, não uma prova geral
+de preservação topológica.
+
+Quatro critérios foram comparados, com os mesmos parâmetros de `local-long`:
+
+| Modo | Condição de veto |
+| --- | --- |
+| `adjacent` | Mesmo ID sólido nos lados opostos, horizontal/vertical, alcance 1 |
+| `span` | Mesmo ID sólido nos lados opostos, horizontal/vertical, alcance 2 |
+| `diagonal` | Igual a span, incluindo as duas diagonais |
+| `barrier` | Igual a span, aceitando também IDs distintos com média RGBA exatamente igual |
+
+A busca atravessa somente pixels da origem; para na primeira região diferente,
+na borda da imagem ou no alcance. Os lados devem ser destinos sólidos elegíveis.
+Um único encontro cancela a partição inteira. `barrier` não usa aproximação
+cromática nem novo limiar: compara `Cluster::color()` por igualdade. Isso
+reconhece o interior e o exterior separados por um contorno da mesma forma que
+qualquer outro par de regiões com cor idêntica; não é regra específica para branco.
+
+### Amostra e controles
+
+- 24 geometrias anteriores, incluindo seis seams;
+- 18 contraexemplos anteriores;
+- 12 casos novos: ponte inclinada 30° e elipse/curva aberta de traço 1,5;
+  tamanhos 96/192/384, fases 0/0,5, referências SVG livres no repositório;
+- 12 entradas anteriores reais/sintéticas, com nova geração dos 36 SVGs de produção;
+- mesmas versões e renderização Sharp/librsvg 4× da rodada anterior;
+- controle nativo exigido byte a byte em todos os 54 casos controlados e nas
+  12 entradas anteriores; os 36 SVGs de produção permaneceram iguais à baseline.
+
+Relatórios finais em `outputs/backend-investigation/`:
+
+- `guard-barrier-geometry/report.json`;
+- `guard-barrier-counterexamples/report.json`;
+- `guard-barrier-stress/report.json`;
+- `guard-barrier-regressions/report.json`.
+
+As pastas `guard-geometry`, `guard-counterexamples`, `guard-stress` e
+`guard-regressions` preservam a primeira rodada, sem `barrier`.
+O binário final está em `target-guard-barrier/wasm32-wasip1/release/`;
+SHA256 `ea6d0afaa5d6ae9ab01d89815b8e9806eafdf55b722f6a34eccec8a610e810c2`.
+O fonte foi reconstruído offline em `guard-barrier-source-check` e comparado
+com a árvore compilada, igual após normalizar quebras de linha.
+
+### Pontes: alcance 1 foi insuficiente; alcance 2 protege o caso original
+
+Em `thin-neck-96-phase0`, a divisão sem proteção e `adjacent` deixam duas
+regiões azuis e apagam 21 px² da ponte na ROI. `span` e `barrier` preservam uma
+região conectada, cobertura perdida zero e SVG bruto idêntico ao controle.
+O erro máximo da silhueta volta de 11,0454 para 0,9014 px.
+O log registra o veto da origem 200, área 48, pixel 3301, direção vertical.
+
+Esse sucesso não significa preservação de toda linha: `thin-lines-384-phase0.5`
+continua pior nos modos axial/barrier; o veto diagonal protege esse caso.
+Na ponte inclinada de 96px, parte da ligação já falta no controle. Não atribuir
+essa limitação preexistente ao novo patch, nem apresentar ausência de nova
+regressão como recuperação da referência original.
+
+### Contorno fechado: identidade de cluster não equivale a identidade de cor
+
+O novo `curved-stroke-192-phase0` expôs a limitação do teste de mesmo ID:
+interior e exterior brancos são clusters diferentes, separados pela elipse.
+`span` fragmenta a região azul (2→3 componentes contando também a curva aberta)
+e eleva a área perdida da elipse de 49,25 para 458,375 px².
+
+`barrier` identifica os lados de mesma cor, preservando **SVG bruto exatamente
+igual ao controle** nas duas fases de 192px. A elipse e a curva aberta mantêm
+os dois componentes e o furo legítimo. A área perdida volta a 49,25 / 68,25 px².
+Os defeitos que já existem no controle permanecem: isso é proteção contra
+regressão, não melhoria da curva original.
+
+Nas imagens da vaca, a inspeção visual confirmou recuperação dos contornos das
+orelhas com `barrier`; as laterais abertas do rosto continuam fragmentadas.
+Logo, nem mesmo esse critério mais útil está aprovado.
+
+### Franja: a proteção de barreira conserva o ganho da divisão
+
+Área de coral indevido, em px² da imagem de entrada, fases 0,5:
+
+| Tamanho | Controle SVG | `long` / `span` / `barrier` SVG | `diagonal` SVG | `barrier` segmentado |
+| --- | ---: | ---: | ---: | ---: |
+| 96 | 96 | 5,0625 | 80,75 | 0 |
+| 192 | 183,25 | 10,0625 | 162 | 0 |
+| 384 | 363,375 | 20,125 | 324 | 0 |
+
+As três fases zero permanecem sem coral externo. `barrier` mantém zero na
+segmentação das seis seams, com os mesmos resíduos pós-spline de `local-long`.
+Não houve nova ablação de curvas: o bloqueio geométrico/topológico ainda impede
+avançar para esse trabalho. O teste diagonal, apesar de menos reprovações por
+contagem, foi rejeitado porque cancela splits em cantos e devolve a franja ao
+mapa segmentado (80/162/324 px²). Não escolher candidato só pelo número de casos verdes.
+
+### Regressões, cobertura e detalhes
+
+O gate completo de 54 casos retorna exit 1 para todos os candidatos:
+
+| Candidato | Casos reprovados |
+| --- | ---: |
+| `long` | 15 |
+| `adjacent` | 13 |
+| `span` | 12 |
+| `diagonal` | 7 |
+| `barrier` | 10 |
+
+As dez reprovações de `barrier` são: `arcs-192-phase0`; as três seams na fase
+0,5 (franja/topologia após curvas); `thin-lines-384-phase0.5`;
+`thin-neck-192-phase0.5` (erro máximo 0,75→0,7906, não nova quebra da ponte);
+as três `triple-junction` na fase 0,5; `curved-stroke-384-phase0`
+(área perdida da elipse 368,125→371,9375 px²).
+
+Não apareceu pixel descoberto no raster segmentado de nenhum dos 54 casos,
+em nenhum modo. As máscaras de cobertura alpha zero/não zero das 12 entradas
+anteriores também foram iguais ao controle para todos os cinco candidatos.
+Isso não implica igualdade do valor alpha médio ou preservação dos detalhes.
+Os 12 SVGs brutos de pontas e diagonais de `barrier` ficaram idênticos ao controle.
+
+Nas imagens anteriores, `barrier` mantém renders idênticos de Mickey, robôs
+ruidosos, losangos limpos/ruidosos e estrela limpa/ruidosa. Mudanças RGB >8:
+
+| Imagem | `long` | `barrier` |
+| --- | ---: | ---: |
+| Cubo | 4454 | 4466 |
+| Perflex | 139 | 91 |
+| Vaca | 9394 | 5557 |
+| Robô limpo (cada uma das duas entradas equivalentes) | 4520 | 4321 |
+
+São contagens de **mudança**, não medidas de fidelidade a um SVG de referência
+inexistente. Na vaca, o controle tem 43 paths/8 cores e `barrier`, 46/8; a
+paleta igual não aprova o contorno. A inspeção visual, não só os números,
+confirmou que as laterais continuam incompletas.
+
+### Verificação e decisão
+
+63 testes passaram, incluindo oito integrações WASI opcionais. Os novos testes
+comprovam a ponte protegida, a barreira de IDs distintos, controle nativo exato,
+desativação com filtro zero e a regressão conhecida do modo diagonal. O gate
+também tem casos unitários para perda local sem mudança de componentes e para
+remoção de um falso furo do controle. Suíte verde valida a pesquisa, não aprova
+o backend experimental. Sem as variáveis WASI, oito testes são ignorados.
+
+**Melhor ponto de partida: `local-guard-barrier`, ainda rejeitado.** A hipótese
+de veto local é útil para pontes e barreiras fechadas, mas um encontro bilateral
+de alcance fixo não resolve contornos abertos nem junções e pode abortar uma
+faixa inteira por causa de um canto. Não ampliar alcance, adicionar tolerância
+cromática ou integrar ao produto para esconder esses limites.
+
+**Próximo incremento delimitado:** instrumentar as partições que ainda apagam
+traços abertos (`thin-lines-384-phase0.5` e uma lateral da vaca), registrando
+origem, vizinhos e atribuições antes/depois. Determinar se a continuidade está
+distribuída por vários clusters intermediários, hipótese ainda não comprovada.
+Usar o contorno fechado de 192px e a ponte como controles que já foram recuperados,
+seam como controle positivo obrigatório e os 54 casos como regressão.
+Formular uma proteção de ligação/barreira a partir desse contexto antes de
+tentar proteção por trechos em vez do veto de toda a origem. Só depois de
+preservar detalhes e cobertura abrir o experimento de contornos compartilhados.
+
+Nenhuma alteração em produção, commit ou push nesta rodada.
+
+## 2026-09-10 — Continuidade aberta: investigação de 09/09 concluída
+
+### Causas observadas, não apenas hipótese
+
+A instrumentação agora registra, para um pixel escolhido, as regiões vizinhas,
+suas áreas/perímetros/cores médias, uma janela 13×13 de IDs antes/depois e as
+atribuições da origem completa quando ela tem até 4096 pixels. Os estágios
+`proposal` e `accepted` distinguem distribuição simulada de distribuição aplicada.
+`whole` registra o mapa de IDs do merge original: quando `deepen=true`, há uma
+camada preservada, portanto esse mapa sozinho não representa a imagem final.
+O observador não altera decisões. Logs e cores abaixo são anteriores ao spline.
+
+`tools/open_stroke_context.py` reproduz quatro observações: a linha perdida,
+a lateral esquerda da vaca, o canto do retângulo que inicia uma cascata e a seam.
+Coordenadas e IDs específicos existem só no diagnóstico, nunca na regra candidata.
+
+**Vaca, pixel (267,641): a continuação era excluída da lista de destinos.**
+No controle, a origem 14744, área 18, cor média #D4D4D5, se junta ao trecho
+14528, área 28, #D0D0D0. Ambos são finos. O trecho resultante, de 46 pixels,
+se junta a 13922, inicialmente área 79/perímetro 76. A cadeia termina numa
+camada de contorno preservada; o pixel final é RGBA (209,208,210,255).
+
+Em `barrier`, o destino fino 14528 não é elegível; a origem é distribuída
+9/9 entre os grandes vizinhos 2 e 5980. Suas cores médias são #FDFDFD e
+#FDFCFC: nem o teste de mesmo ID nem o de igualdade exata reconhece a ligação.
+O pixel acompanhado vira (253,253,253,255). Logo, a hipótese de continuidade
+espalhada por vários clusters foi confirmada nesse trecho, sem novo limiar cromático.
+
+**Linhas, pixel (164,138), imagem 384×384: efeito indireto de quatro pixels.**
+Antes das linhas, a origem 3866, área 576, é dividida em 572 pixels para o
+retângulo coral e quatro para o fundo. A média inteira do fundo muda de 255
+para 254. Isso inverte uma comparação quase empatada do backend: a borda
+1542, #899EB4, originalmente prefere azul (distância RGB L1 289) ao branco
+(290); com o fundo alterado, passa a preferir o fundo (287). Seus 584 pixels
+vão para ele, em vez do núcleo azul 1830. Não é Delta E do pós-processamento.
+
+Uma ablação controlada desativou **somente** a divisão de 3866, mantendo o
+restante de `barrier`: o pixel da linha voltou de (253,254,254,255) para
+(67,100,135,255), igual ao controle. Isso confirma o efeito causal; não torna
+o SVG inteiro idêntico. `--skip-source` exige contexto e modo experimental,
+não participa dos candidatos gerais ou das comparações de aceitação.
+
+Artefatos em `outputs/backend-investigation/open-context-expanded`,
+`open-context-candidates` e `open-context-ribbon`; a ablação ficou em
+`open-context-expanded/thin-lines/skip-first-3866.*`.
+
+### Proteções experimentais comparadas
+
+O patch `visioncortex-0.8.10-open-strokes.patch` vem depois dos três anteriores.
+Todos os candidatos mantêm as condições de folha ativa, área > speckle²,
+destinos ligados, cobertura total e a proteção `barrier` já existente.
+
+- `chain`: veta a divisão quando o destino preferido original também é fino
+  (perímetro igual à área). Sozinho só adia parte das perdas: alguns apoios de
+  contorno têm poucos pixels interiores e passam a ser considerados sólidos.
+- `ring`: veta a divisão de uma origem que forma barreira fechada. Detecta
+  furos do complemento 4-conectado, usando componentes 8-conectados e número
+  de Euler por células 2×2. Custo proporcional à área da origem, sem aumentar
+  raio de busca ou inundar uma imagem inteira. Recupera as bordas das linhas.
+- `open`: combina os dois. Rejeitado: permite formar o anel misto da seam e
+  depois protege esse anel, devolvendo a franja original. Um furo não é,
+  isoladamente, prova de detalhe legítimo.
+- `ribbon2` / `ribbon`: combinam `ring` com um veto de continuação mais seletivo.
+  A origem deve ser alongada segundo seus segundos momentos, independentemente
+  da orientação. Comparam razões de desvio-padrão principal 2:1 e 4:1
+  (autovalores 4 e 16). O destino original deve ter área pelo menos igual à
+  origem e menos pixels interiores do que a área dela. Assim, um apoio de
+  contorno com alguns pixels interiores não é confundido com uma região ampla.
+
+Os números 2/4 são hipóteses geométricas comparadas, não valores universalmente
+validados. Não foi adicionado limiar de cor, mudança de média, quantização,
+Delta E, preenchimento compensatório, watershed ou ajuste de spline.
+
+### Ganhos confirmados
+
+`ribbon` (4:1) recuperou os trechos das duas laterais da vaca, confirmados
+visualmente e por uma medida local independente. O seletor diagnóstico conta
+pixels cinza do controle (canais entre 180 e 245, amplitude <6), nas janelas
+especificadas em `tools/open_stroke_audit.py`; não é regra de produção.
+
+| Região da vaca | Pixels cinza no controle | Perdidos por `barrier` | Perdidos por `ribbon` |
+| --- | ---: | ---: | ---: |
+| Lateral esquerda, (230,500)–(310,750) | 476 | 275 | 0 |
+| Lateral direita, (990,500)–(1075,750) | 484 | 260 | 0 |
+
+Essa retenção local não significa igualdade global: a vaca passa de 5557 para
+918 pixels com diferença RGB >8 em relação ao controle. Volta a 43 caminhos e
+oito cores, mas ainda não é idêntica. Cubo: 4466→3583 pixels diferentes; robô
+limpo: 4321→1861; Perflex: 91→91. São medidas de mudança, não de fidelidade.
+Mickey, robôs ruidosos, losangos e estrela continuam visualmente idênticos ao controle.
+
+Em `thin-lines-384-phase0.5`, `ring` e `ribbon` geram **SVG bruto idêntico ao
+controle**. A área perdida nas ROIs `line2`/`line4` volta de 291/295 px² para
+zero. A ponte de 96px, os contornos fechados de 192px e os casos anteriores
+continuam nos testes; não se declarou consertada a perda que já existia no controle.
+
+### Limites e novas regressões: ainda não aprovado
+
+Foram repetidos os 54 casos controlados e as 12 entradas anteriores. Todos os
+controles nativos foram exatos; os 36 SVGs de produção permaneceram byte a byte
+iguais. Os 54 SVGs `barrier` também foram comparados aos da rodada anterior,
+sem mudança. Cobertura alpha zero/não zero preservada em todas as variantes.
+
+| Variante | Casos reprovados entre 54 |
+| --- | ---: |
+| `barrier` | 10 |
+| `chain` | 7 |
+| `ring` | 9 |
+| `open` | 6 |
+| `ribbon2` | 6 |
+| `ribbon` | 6 |
+
+`open` e `ribbon2` devolvem a franja original; menor contagem não significa
+melhor resultado. `ribbon` mantém coral indevido zero nas seis segmentações,
+mas no SVG a franja permanece e a silhueta piora:
+
+| Seam, fase 0,5 | Coral controle | Coral `barrier` | Coral `ribbon` | Erro máximo controle/`barrier` | Erro máximo `ribbon` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 96 | 96 | 5,0625 | 5,375 | 0,7071 | 1,25 |
+| 192 | 183,25 | 10,0625 | 10,3125 | 0,7071 | 1,75 |
+| 384 | 363,375 | 20,125 | 20,625 | 0,7071 | 3 |
+
+Áreas em px² e distâncias em pixels da entrada. As fases zero continuam sem
+coral externo. O ganho nas linhas não autoriza essa piora de silhueta.
+
+Reprovações restantes de `ribbon`: `arcs-192-phase0`; três seams na fase 0,5;
+`thin-neck-192-phase0.5` (erro máximo, não perda da ponte); e
+`curved-stroke-384-phase0` (área perdida 368,125→368,1875 px²). Não relaxar
+o gate para aprovar essa diferença pequena. A melhoria nas junções não
+compensa outras falhas.
+
+Os logs já delimitam a próxima comparação: na seam 192 fase 0,5, `ribbon`
+veta as origens 196→499, 273→502 e 1024→502 por `elongated_support`. As duas
+origens seguintes crescem para 304 pixels, em vez das partições anteriores.
+Não foi provado qual veto produz cada erro geométrico. A origem ser alongada
+não demonstra que o destino represente a continuação do mesmo traço.
+
+### Verificação, reprodução e decisão
+
+Relatórios finais: `ribbon-geometry`, `ribbon-counterexamples`, `ribbon-stress`
+e `ribbon-regressions`, todos sob `outputs/backend-investigation`.
+`open-final-audit.json` registra hashes dos relatórios, retenção nas ROIs,
+controles, cobertura e as reprovações. As pastas `open-*` anteriores guardam
+a rodada sem as duas opções `ribbon`.
+
+Os ensaios completos usaram `target-open-ribbon`, SHA256
+`6c6d981e070b82e8057e85e68ea39211b2bc2d56f205900d018b61c7e3cefec7`.
+A sonda final acrescenta só a ablação opcional, em `target-open-ablation`, SHA256
+`774f4892b70f8ba001c448845ea09acf15f491adeb33ce2d4f7e3393245cc044`.
+O fonte final foi reconstruído offline em `open-final-source-check`, idêntico
+à árvore compilada após normalizar quebras de linha. O pacote Python instalado
+não foi substituído.
+
+**71 testes passaram**, incluindo 14 integrações WASI opcionais. Cobrem controle
+nativo, observador sem efeito, recuperação das linhas, teste independente do
+furo pelo complemento 4-conectado, desativação com filtro zero e ablação causal.
+O gate de `ribbon` continua retornando exit 1. Nenhum candidato foi promovido.
+
+**Próximo incremento:** decompor os três vetos da seam, confrontando o ganho
+nas linhas/vaca com a piora da silhueta. Testar se o destino é de fato um apoio
+alinhado/contínuo, não apenas uma região com poucos pixels interiores. Fazer
+ablação por operação antes de implementar nova regra; não ajustar o fator 4
+às imagens, nem avançar para spline enquanto a partição ainda causa regressões.
+Se a proteção por trecho for necessária, compará-la com o veto completo em
+experimento limitado, preservando todos os controles atuais.
+
+Produção intacta; sem commit ou push.
+
+## 2026-09-10 — Ablação dos vetos e geometria do apoio
+
+### Conclusão desta continuação
+
+O alongamento da origem sozinho realmente protegia associações geométricas
+indevidas. Exigir alongamento do destino (`support`) ou da união origem/destino
+(`union`) removeu a piora da silhueta das seams, mantendo as linhas recuperadas
+e os dois contornos laterais da vaca. **Nenhuma das duas regras está aprovada:**
+ambas voltam a perder detalhes nas três junções em fase 0,5. A franja residual
+do SVG também permanece. São critérios globais de forma, não prova de
+continuidade local ou de alinhamento das tangentes.
+
+### Ablação causal, antes dos novos candidatos
+
+`tools/continuity_ablation.py` executa as oito combinações dos três vetos
+observados em seam-192-phase0.5, além dos comparadores nativo e `barrier`.
+`--bypass-veto-sources` cancela **somente** `elongated_support`, não a divisão:
+reavalia a proteção de anel e mantém os vetos axiais, cobertura e ligação ao
+destino. Exige contexto, modo exatamente `local-guard-ribbon`, IDs positivos e
+nenhum `skip-source`. O ambiente herdado é limpo antes da sonda. Esses IDs são
+exclusivos do diagnóstico da fixture, nunca condições dos candidatos.
+
+| Vetos desligados | Erro máximo da silhueta (px) | Coral externo no SVG (px²) |
+| --- | ---: | ---: |
+| Nenhum (`ribbon`) | 1,75 | 10,3125 |
+| 196 | 3 | 0 |
+| 273 | 1,75 | 10,3125 |
+| 1024 | 1,75 | 10,0625 |
+| 196 + 273 | 0,7071 | 10,3125 |
+| 196 + 1024 | 0,7071 | 10,0625 |
+| 273 + 1024 | 1,75 | 10,0625 |
+| 196 + 273 + 1024 | 0,7071 | 10,0625 |
+
+Desligar os três reproduz o SVG bruto de `barrier`. Retirar só 196 zera o coral,
+mas piora a silhueta e fragmenta a região coral em quatro componentes no render.
+Portanto não existe uma contribuição independente e aditiva de cada veto.
+Os pares com 196 removem a deformação medida; mudar apenas 1024 reduz parte do
+coral, mas não corrige o máximo. Cobertura raster completa em todas as ablações.
+
+`support_context` registra coordenadas da origem e do destino antes da decisão,
+limitadas a 4096 por região; listas maiores são explicitamente incompletas.
+Uma PCA independente em Python mede as coordenadas únicas, sem interferir na
+decisão Rust. Na execução `ribbon` da seam:
+
+| Associação | Razão do destino | Razão da união | Ângulo entre eixos |
+| --- | ---: | ---: | ---: |
+| 196→499 | 3,076 | 2,530 | 74,60° |
+| 273→502 | reta exata | 3,058 | 90° |
+| 1024→502 | 3,058 | 2,530 | 74,43° |
+
+Razões são de desvios-padrão principais, não de autovalores. `ratio: null` nos
+relatórios com região linear significa variância transversal zero. O booleano
+`elongated4` continua explícito. O terceiro estado depende dos merges anteriores;
+sem o veto 273, a união de 1024 tem razão aproximadamente 3,0 e ângulo 90°.
+
+### Duas hipóteses mínimas comparadas
+
+O quinto patch, `visioncortex-0.8.10-continuity.patch`, adiciona:
+
+- `local-guard-support`: todas as condições de `ribbon`, mais destino com
+  razão principal ≥4:1;
+- `local-guard-union`: todas as condições de `ribbon`, mais união das coordenadas
+  de origem/destino com razão principal ≥4:1.
+
+Reutilizam o fator 4 existente, sem ajustá-lo às imagens. A união deduplica
+coordenadas, inclusive se o destino tem camadas. Os dois critérios consideram
+o destino inteiro: não medem a tangente apenas no ponto de contato. Anéis,
+vetos axiais, cobertura e caminhos de quatro vizinhos continuam protegidos.
+Não houve ajuste de cor, Delta E, watershed, raio de busca ou spline.
+
+`union` rejeita os três apoios da seam. `support` ainda aceita inicialmente
+273→502, apesar do ângulo reto: duas regiões alongadas não são necessariamente
+alinhadas. As cascatas diferentes terminam na mesma geometria das seis seams,
+exatamente igual ao SVG bruto de `barrier` para os dois candidatos.
+
+### Ganhos mantidos e regressões
+
+Foram repetidos **54 casos controlados e 12 imagens anteriores**, com nativo,
+`barrier`, `ribbon`, `support` e `union`. Os comparadores anteriores continuam
+idênticos; os 36 SVGs de produção permanecem byte a byte iguais. Todas as divisões
+passam em cobertura e ligação ao destino; nenhum candidato cria pixels alpha
+zero onde havia cobertura nas 12 amostras. Isso não garante preservar detalhes.
+
+- Seam fase 0,5: erro máximo volta de 1,25/1,75/3 px para **0,7071 px**, nos
+  tamanhos 96/192/384. Coral segmentado zero; coral no SVG ainda
+  **5,0625/10,0625/20,125 px²**. Fases zero permanecem sem coral externo.
+- Vaca: os **535 pixels cinza** perdidos por `barrier` nas duas ROIs continuam
+  preservados. Os 12 SVGs brutos dos candidatos são idênticos aos de `ribbon`,
+  inclusive vaca, robôs, cubo e detalhes separados. A vaca mantém 43 caminhos,
+  oito cores e 918 pixels RGB diferentes do controle; não é igualdade global
+  com o original. Os contornos também foram inspecionados visualmente.
+- `thin-lines-384-phase0.5`, a ponte `thin-neck-96-phase0`, os dois contornos
+  `curved-stroke-192` e as 12 pontas/diagonais seguem exatos em relação ao controle.
+- Nos 54 casos, `support` e `union` produzem 52 SVGs brutos idênticos. As duas
+  diferenças são thin-lines-96/192 fase 0,5, no retângulo coral: `union` reduz
+  área ausente global de 179→151,5 e 434→378,5 px², mas aumenta área excedente;
+  o erro XOR e o máximo permanecem iguais. Não significa recuperar as linhas
+  mais finas que o próprio controle já perde.
+
+**Regressão que impede selecionar qualquer uma das duas regras:**
+
+| Triple-junction, fase 0,5 | Área ausente na ROI diagonal, controle/`ribbon` | `support` / `union` |
+| --- | ---: | ---: |
+| 96 | 0,125 px² | 17 px² |
+| 192 | 0,125 px² | 33,75 px² |
+| 384 | 0,125 px² | 67,25 px² |
+
+Também piora o número de componentes azuis no render, respectivamente
+16→21, 16→23 e 15→24. A região central chamada `junction` não perde cobertura;
+é a **diagonal da fixture de junção** que piora. O contexto novo não autoriza
+afirmar uma causa por operação antes da próxima ablação.
+
+Em 192 fase 0,5, o contexto mostra:
+
+1. 500→739 forma uma continuação quase vertical legítima (união 537:1),
+   preservada pelos três modos;
+2. 272→501 acrescenta um topo perpendicular: destino 548:1, união 3,018:1;
+   `support` protege, `union` não;
+3. em `support`, a origem 739 depois encontra esse destino em L; destino
+   3,018:1, união 1,402:1. A proteção de alongamento não é aplicada.
+
+Isso delimita os próximos estados a decompor. Um critério global que corrige a
+seam também pode alterar a cadeia que preservava a diagonal de uma junção.
+
+| Variante | Casos reprovados entre 54 |
+| --- | ---: |
+| `barrier` | 10 |
+| `ribbon` | 6 |
+| `support` | 9 |
+| `union` | 9 |
+
+As nove falhas são arcs-192-phase0, três seams fase 0,5, thin-neck-192-phase0.5,
+três triple-junction fase 0,5 e curved-stroke-384-phase0. O gate não foi relaxado.
+Não há vencedor apto a integração: `union` é mais coerente para testar a forma
+da união, mas não demonstra superioridade geral e não resolve continuidade local.
+
+### Artefatos, verificação e próximo incremento
+
+Tudo sob `outputs/backend-investigation`:
+
+- `continuity-ablation-final/report.json`: oito combinações e controles;
+- `continuity-{geometry,counterexamples,stress,regressions}/report.json`:
+  baterias completas, SVGs, segmentações e renders;
+- `continuity-context/report.json`: seam, junção e vaca, com SVG/RGBA observados
+  iguais aos da execução sem contexto;
+- `continuity-final-audit.json`: comparadores, cobertura, ROIs, gates e hashes;
+- `continuity-source-check`: reconstrução offline dos cinco patches, fonte
+  idêntico ao compilado após normalizar quebras de linha.
+
+Binário final: `target-continuity-candidates/wasm32-wasip1/release/chromapath-backend-probe.wasm`,
+SHA256 `d677ee60f7c299d0ef0de2ab1cc55d459e2e3f552f11d87ce92b12271a6b8147`.
+A primeira ablação em `continuity-ablation` usou um binário somente diagnóstico,
+anterior aos candidatos; foi repetida com o final em `continuity-ablation-final`,
+com todos os SVGs idênticos. Não misturar o hash preliminar com o final.
+
+**86 testes passaram, incluindo 21 integrações opcionais Rust/Node.** Os 15
+novos verificam argumentos/isolamento do ambiente, observador sem efeito,
+PCA independente, três vetos, linhas e filtro zero. Testes verdes validam a
+instrumentação; `support` e `union` continuam reprovados no gate de qualidade.
+
+Próximo incremento delimitado: decompor a cadeia 500/739/272/501 da junção,
+usando as decisões da seam como contraste, antes de formular proteção **local
+do trecho de contato**. Comparar um trecho protegido com veto da origem inteira,
+sem preservar indiscriminadamente todo apoio em L/U ou reduzir o fator 4 para
+fazer a fixture passar. Não abrir spline enquanto partições ainda pioram
+detalhes/cobertura/silhueta. A estratégia espacial tem ganhos parciais reais,
+mas sua viabilidade sem regressões ainda não foi demonstrada.
+
+Fechamento em **14/09**, após a interrupção por limite de uso: os 86 testes
+passaram novamente (21 integrações); a auditoria repetida em
+`continuity-final-audit-20260914.json` é idêntica à anterior. Hash do binário,
+fonte reconstruído e ausência de alterações em produção foram reconferidos.
+`next-steps.md` e o README da sonda agora refletem esse ponto; não foi iniciada
+a ablação das junções nem alterado o critério de aceitação.
+
+Produção intacta; sem commit ou push.

@@ -1,6 +1,6 @@
 # Próximas etapas do ChromaPath
 
-Este é o ponto de retomada atualizado em 8 de setembro de 2026.
+Este é o ponto de retomada atualizado em 14 de setembro de 2026.
 
 ## Incrementos concluídos
 
@@ -92,34 +92,96 @@ Dois bloqueios foram confirmados:
   5,0625 / 10,0625 / 20,125 px² nas fases 0,5. A ablação com contornos pixel,
   mantendo as máscaras RGBA idênticas, dá zero. Não adotar modo pixel como solução.
 
-**Próximo trabalho exato: proteger pontes e continuidade antes da divisão local.**
+**Proteção de traços testada em 09/09: pontes e barreiras fechadas recuperadas,
+mas contornos abertos continuam sendo perdidos. Não aprovada.**
 
-1. Retomar `tools/backend_probe/README.md` e os relatórios `local-geometry-final`,
-   `local-counterexamples-final`, `local-regressions-final` e `local-contours-final`
-   em `outputs/backend-investigation`. Usar o patch adicional
-   `visioncortex-0.8.10-local-split.patch`; o controle desligado deve seguir exato.
-2. Partir de `local-long`, sem ampliar sua aplicação aos componentes pequenos.
-   Formular um veto/proteção topológica que impeça a partição de apagar pontes
-   ou fragmentar traços legítimos. Primeiro provar no caso thin-neck e em linhas
-   finas, mantendo seam como controle positivo. Não retunar cores ou suavização.
-3. Não usar apenas o número de componentes do destino antes/depois de adicionar
-   pixels: o teste precisa considerar a ligação que a própria faixa preservaria
-   entre partes do desenho. Evitar também manter todo traço fino indiscriminadamente,
-   pois isso reintroduziria resíduos. Comparar contra a referência, não preservar
-   o falso furo coral do controle como se fosse topologia correta.
-4. Exigir preservação da ponte, linhas, contornos da vaca, losangos e estrela,
-   além dos 24 casos geométricos e 18 contraexemplos já criados. Rodar
-   `tools.local_split_acceptance`: atualmente os três candidatos reprovam.
-5. Só se a partição passar nesses testes, abrir um experimento limitado sobre
-   contornos compartilhados/âncoras de junção antes do spline. O resíduo que surge
-   depois das curvas não deve ser compensado com preenchimentos, Delta E ou
-   pós-processamento por cor. Não trocar o backend nesta etapa.
-6. Não integrar ao produto sem passar no teste de franja **do SVG**, topologia,
-   cobertura local, silhueta, limpeza e detalhes. Se a proteção exigir reescrever
-   a segmentação, parar antes de uma fork ampla e delimitar a mudança seguinte.
+Foram comparados quatro vetos que cancelam a divisão inteira e retomam o merge
+original: mesmo ID em lados opostos com alcance 1; alcance 2; alcance 2 incluindo
+diagonais; e alcance 2 axial aceitando também IDs distintos de cor exatamente
+igual (`local-guard-barrier`). Não houve retuning de cores ou curvas.
 
-A suíte atual tem **55 testes aprovados com Rust/Node habilitados** (três testes
-opcionais de integração; sem as ferramentas, ficam explicitamente ignorados).
+O último foi o melhor compromisso: preserva a ponte `thin-neck-96-phase0` e os
+dois `curved-stroke-192` byte a byte como o controle, recupera as orelhas da vaca
+e mantém coral zero na segmentação das seis seams. Os 12 casos de pontas/diagonais
+permanecem exatos. Mas perde trechos abertos das laterais da vaca e ainda reprova
+10 dos 54 casos controlados. Incluem linhas, junções e um contorno de 384px;
+os três resíduos pós-spline e uma piora da silhueta de arcs também permanecem.
+O veto diagonal tem menos reprovações por contagem, porém devolve quase toda a
+franja (80,75/162/324 px² no SVG), portanto não é uma alternativa melhor.
+
+**Continuidade aberta investigada em 09–10/09: ganhos locais confirmados,
+com nova piora da silhueta; ainda não aprovada.**
+
+A vaca perdia trechos porque seus apoios finos eram excluídos da lista de
+destinos sólidos. Nas linhas, quatro pixels transferidos antes ao fundo
+alteravam sua média inteira e invertiam a decisão sobre bordas de centenas de
+pixels. Uma ablação somente dessa transferência confirmou a causalidade.
+Não é o Delta E do pós-processamento, e não deve ser corrigido por ele.
+
+Foram comparados `chain`, `ring`, `open`, `ribbon2` e `ribbon`. `ring` protege
+barreiras fechadas; `ribbon` acrescenta um veto para origens alongadas (4:1 por
+segundos momentos) cujo destino original tem poucos pixels interiores.
+Recupera as duas laterais medidas da vaca (535 pixels cinza antes perdidos,
+agora zero) e deixa o SVG de thin-lines-384-phase0.5 idêntico ao controle.
+Mas o erro máximo da silhueta das seams sobe de 0,7071 para 1,25/1,75/3 px.
+Coral segmentado continua zero, e no SVG resta 5,375/10,3125/20,625 px².
+O gate passou de 10 para 6 reprovações, sem aprovação. Não selecionar pelo total.
+
+**Ablação e geometria do apoio concluídas em 10/09; documentação de retomada
+finalizada em 14/09. Dois candidatos novos, ambos ainda reprovados.**
+
+As oito combinações dos vetos 196→499, 273→502 e 1024→502 foram testadas.
+Retirar somente 196 zera o coral, mas piora o erro máximo para 3 px; retirar os
+três reproduz `barrier`, com máximo 0,7071 px e coral 10,0625 px². Há efeitos
+entre decisões: não escolher um veto isolado apenas porque ele zera a franja.
+
+`support` exige alongamento 4:1 do destino; `union`, da união origem/destino.
+Ambos corrigem a deformação das seis seams, mantêm linhas, laterais da vaca,
+ponte de 96px e contornos de 192px. Os 12 SVGs brutos anteriores ficam idênticos
+a `ribbon`, incluindo os 535 pixels cinza recuperados nas ROIs da vaca.
+Mas as três fixtures de junção em fase 0,5 perdem parte da diagonal e pioram
+componentes no render. Ambos reprovam **9/54**, contra 6/54 de `ribbon`.
+Ainda restam 5,0625/10,0625/20,125 px² de coral no SVG das seams fase 0,5.
+PCA global do apoio ou da união não comprova continuidade no contato.
+
+**Próximo trabalho exato: decompor a regressão das junções antes de testar
+proteção local por trecho, em vez de outro veto global da origem inteira.**
+
+1. Ler `experiments.md`, seção “Ablação dos vetos e geometria do apoio”, e
+   `tools/backend_probe/README.md`, seção de continuidade. Relatórios finais:
+   `continuity-{geometry,counterexamples,stress,regressions}`, `continuity-context`,
+   `continuity-ablation-final` e `continuity-final-audit.json`, todos em
+   `outputs/backend-investigation`. Não repetir a ablação da seam como hipótese nova.
+2. Usar a sonda `target-continuity-candidates/wasm32-wasip1/release/chromapath-backend-probe.wasm`.
+   O quinto patch é `visioncortex-0.8.10-continuity.patch`, depois dos quatro
+   anteriores. A reconstrução offline está em `continuity-source-check`.
+   Manter `barrier`, `ribbon`, `support` e `union` como comparadores, não produção.
+3. Instrumentar/ablar a cadeia de triple-junction-192-phase0.5: 500→739
+   (continuação vertical preservada), 272→501 (topo perpendicular), e o estado
+   posterior 739→501. O contexto já registra geometrias diferentes em `support`
+   e `union`, mas não prova qual transferência causa cada perda na diagonal.
+   A ROI central `junction` não perde cobertura; medir a ROI `diagonal` e
+   componentes, sem confundi-las. IDs continuam exclusivos do diagnóstico.
+4. Só então formular um critério mínimo para o **trecho de contato**: comparar
+   proteção parcial com veto integral, permitindo repartir o restante da faixa.
+   Manter cobertura e ligação de quatro vizinhos, e verificar conectividade do
+   desenho separadamente. Não reduzir o fator 4, acrescentar tolerância de cor,
+   aumentar raio global ou preservar indiscriminadamente apoios em L/U.
+5. Exigir vaca, linhas, ponte de 96px, contornos de 192px, seam positiva e os
+   54 casos + 12 imagens anteriores. Os 36 SVGs de produção devem seguir exatos.
+   `support`/`union` falham em arcs-192-phase0; três seams fase 0,5;
+   thin-neck-192-phase0.5; três triple-junction fase 0,5; curved-stroke-384-phase0.
+   Não relaxar o gate nem escolher pela contagem total de reprovações.
+6. Não abrir ajuste de spline enquanto essa partição causa regressão de
+   detalhes/cobertura/silhueta. Depois, se passar, limitar a investigação a
+   contornos compartilhados/âncoras. Não usar preenchimento compensatório,
+   Delta E, modo pixel como solução, watershed ou troca de backend.
+7. Não integrar sem passar na franja **do SVG**, topologia, cobertura local,
+   silhueta, limpeza e detalhes. Se exigir reescrita ampla, delimitar outro
+   incremento antes de fazê-la. Sem commit ou push automático.
+
+A suíte atual tem **86 testes aprovados com Rust/Node habilitados** (21 testes
+opcionais de integração; sem as ferramentas, 65 passam e 21 são ignorados).
 Os **36 SVGs de produção seguem byte a byte iguais**. Suíte verde valida as
 ferramentas e controles; o gate de aceitação do candidato continua vermelho.
 Nenhum arquivo de produção foi alterado. Os patches e ferramentas experimentais
@@ -144,16 +206,18 @@ e Mickey sofreram regressões, sem depender somente da memória visual.
 4. Avaliar o VTracer 1.0 em ambiente separado, sem substituir de imediato a
    versão `0.6.15` que já funciona.
 5. Melhorar a geometria final: quinas, curvas, número de nós e frestas.
-6. Consolidar o projeto Python e disponibilizar o comando `chromapath`.
+6. Consolidar o motor Python para execução no servidor e tratamento de erros;
+   um comando de desenvolvimento `chromapath` é opcional, não requisito da 1.0.
 7. Criar uma interface web simples, inicialmente com o motor Python existente.
-8. Publicar a aplicação web e manter a linha de comando como alternativa.
+8. Publicar a aplicação web; não criar instalador desktop.
 
 ## Direção da versão 1.0
 
 A versão 1.0 será voltada a logos, ícones, mascotes e ilustrações vetorizáveis,
 sem a promessa de tratar fotografias perfeitamente. A interface principal será
-web, com envio da imagem, comparação visual e download do SVG. Um instalador de
-desktop ficará como possibilidade posterior, caso exista necessidade real.
+web, com envio da imagem, comparação visual e download do SVG. Decisão explícita
+do usuário: somente web, sem versão `.exe`. Instalação e dependências serão
+assuntos do servidor/ambiente de desenvolvimento, não do usuário do site.
 
 ## Decisões mantidas
 
