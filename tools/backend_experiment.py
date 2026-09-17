@@ -22,13 +22,18 @@ from tools.geometry_metrics import geometry_metrics, palette_labels, path_comple
 from tools.local_split_metrics import topology, audit_split_events
 
 
-def run(output, node, wasm, seam_only=False, local=False, counterexamples=False):
+def run(output, node, wasm, seam_only=False, local=False, counterexamples=False, guards=False,
+        guard_stress=False, open_strokes=False, continuity=False, junctions=False, contact_tip=False):
+    junctions = junctions or contact_tip
     # WASI paths are relative to the repository preopen, not Windows drive paths.
     output.mkdir(parents=True, exist_ok=False)
     cases, jobs = [], []
     scenes, fixture = SCENES, reference_svg
     if counterexamples:
         from tools.local_split_fixtures import SCENES as scenes, reference_svg as fixture
+    if guard_stress:
+        from tools.local_split_fixtures import GUARD_SCENES as scenes, reference_svg as fixture
+        guards = True
     for scene in (["seam"] if seam_only else scenes):
         for size in (96, 192, 384):
             for phase in (0., .5):
@@ -52,6 +57,30 @@ def run(output, node, wasm, seam_only=False, local=False, counterexamples=False)
         choices = (("control", ""), ("geodesic", "local-geodesic"), ("contact", "local-contact"),
                    ("long", "local-long")) if local else (
             ("control", ""), ("solid", "solid-neighbour"), ("contact", "boundary-contact"))
+        if guards:
+            local = True
+            choices = (("control", ""), ("long", "local-long"),
+                       ("adjacent", "local-guard-adjacent"), ("span", "local-guard-span"),
+                       ("diagonal", "local-guard-diagonal"), ("barrier", "local-guard-barrier"))
+        if open_strokes:
+            local = True
+            choices = (("control", ""), ("barrier", "local-guard-barrier"),
+                       ("chain", "local-guard-chain"), ("ring", "local-guard-ring"),
+                       ("open", "local-guard-open"), ("ribbon2", "local-guard-ribbon2"),
+                       ("ribbon", "local-guard-ribbon"))
+        if continuity:
+            local = True
+            choices = (("control", ""), ("barrier", "local-guard-barrier"),
+                       ("ribbon", "local-guard-ribbon"), ("support", "local-guard-support"),
+                       ("union", "local-guard-union"))
+        if junctions:
+            local = True
+            choices = (("control", ""), ("barrier", "local-guard-barrier"),
+                       ("ribbon", "local-guard-ribbon"), ("support", "local-guard-support"),
+                       ("union", "local-guard-union"), ("anchor", "local-guard-anchor"),
+                       ("contact-run", "local-guard-contact"))
+        if contact_tip:
+            choices += (("contact-tip", "local-guard-contact-tip"),)
         for name, patch in choices:
             stem = directory / name
             raw = probe(node, wasm, rgba, image.size, prep["filter_speckle"], stem, patch,
@@ -111,5 +140,13 @@ if __name__ == "__main__":
     parser.add_argument("--seam-only", action="store_true")
     parser.add_argument("--local", action="store_true")
     parser.add_argument("--counterexamples", action="store_true")
+    parser.add_argument("--guards", action="store_true")
+    parser.add_argument("--guard-stress", action="store_true")
+    parser.add_argument("--open-strokes", action="store_true")
+    parser.add_argument("--continuity", action="store_true")
+    parser.add_argument("--junctions", action="store_true")
+    parser.add_argument("--contact-tip", action="store_true")
     args = parser.parse_args()
-    run(args.output, args.node, args.wasm, args.seam_only, args.local, args.counterexamples)
+    run(args.output, args.node, args.wasm, args.seam_only, args.local, args.counterexamples,
+        args.guards, args.guard_stress, args.open_strokes, args.continuity, args.junctions,
+        args.contact_tip)

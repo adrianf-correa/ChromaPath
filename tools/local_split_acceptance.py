@@ -39,7 +39,7 @@ def failures(reports, variant):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reports", nargs="+", type=Path)
-    parser.add_argument("--variant", choices=("geodesic", "contact", "long"), required=True)
+    parser.add_argument("--variant", choices=("geodesic", "contact", "long", "adjacent", "span", "diagonal", "barrier", "chain", "ring", "open", "ribbon", "ribbon2", "support", "union", "anchor", "contact-run", "contact-tip", "contour-guard"), required=True)
     args = parser.parse_args()
     rejected = failures(args.reports, args.variant)
     print(json.dumps(dict(accepted=not rejected, failures=rejected), indent=2))

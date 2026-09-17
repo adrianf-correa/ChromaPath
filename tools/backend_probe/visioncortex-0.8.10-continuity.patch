@@ -1,0 +1,87 @@
+--- a/src/color_clusters/builder.rs
++++ b/src/color_clusters/builder.rs
+@@ -620,7 +620,8 @@ impl BuilderImpl {
+             other.area() >= source.area() && (other.perimeter_internal(self) as usize) < other.area()
+         }).collect();
+         if candidates.len() < 2 { return None; }
+-        let ribbon = mode == "local-guard-ribbon" || mode == "local-guard-ribbon2";
++        let ribbon = mode == "local-guard-ribbon" || mode == "local-guard-ribbon2"
++            || mode == "local-guard-support" || mode == "local-guard-union";
+         let protects_chain = mode == "local-guard-chain" || mode == "local-guard-open";
+         let protects_ring = mode == "local-guard-ring" || mode == "local-guard-open" || ribbon;
+         let nearest = self.get_cluster(infos[0].index);
+@@ -639,16 +640,44 @@ impl BuilderImpl {
+             let ratio_squared = if mode == "local-guard-ribbon2" {4.} else {16.};
+             tr > 0. && tr+disc >= ratio_squared*(tr-disc).max(0.)
+         } else {false};
++        let narrow_support = elongated && nearest.area() >= source.area()
++            && nearest.area() - (nearest.perimeter_internal(self) as usize) < source.area();
++        // Compare two bounded geometric hypotheses using the existing 4:1
++        // requirement. No IDs, color tolerances, new radius or spline change.
++        let compatible = !narrow_support || match mode {
++            "local-guard-support" => self.local_support_elongated(index, infos[0].index, false),
++            "local-guard-union" => self.local_support_elongated(index, infos[0].index, true),
++            _ => true,
++        };
+         let reason = if protects_chain && nearest.area() >= source.area()
+             && nearest.perimeter_internal(self) as usize == nearest.area() {
+             Some("thin_continuation")
+-        } else if elongated && nearest.area() >= source.area()
+-            && nearest.area() - (nearest.perimeter_internal(self) as usize) < source.area() {
++        } else if narrow_support && compatible {
+             Some("elongated_support")
+         } else if protects_ring && self.local_source_has_hole(index) {
+             Some("closed_barrier")
+         } else { None };
+-        if let Some(reason) = reason {
++        // Diagnostic intervention: bypass only this elongated-support veto,
++        // not the partition, closed-ring guard, attachment or coverage checks.
++        let bypass = reason == Some("elongated_support") && mode == "local-guard-ribbon"
++            && std::env::var_os("CHROMAPATH_CONTEXT").is_some()
++            && std::env::var("CHROMAPATH_BYPASS_VETO_SOURCES").unwrap_or_default()
++                .split(',').filter_map(|s|s.parse::<u32>().ok()).any(|id|id == index.0);
++        if narrow_support && std::env::var_os("CHROMAPATH_CONTEXT").is_some() {
++            let points = |indices: &[u32]| if indices.len() <= 4096 {
++                indices.iter().map(|p|p.to_string()).collect::<Vec<_>>().join(",")
++            } else {String::new()};
++            eprintln!("{{\"event\":\"support_context\",\"source\":{},\"target\":{},\"width\":{},\"source_area\":{},\"target_area\":{},\"target_depth\":{},\"source_complete\":{},\"target_complete\":{},\"source_points\":[{}],\"target_points\":[{}],\"compatible\":{}}}",
++                index.0,infos[0].index.0,self.width,source.area(),nearest.area(),nearest.depth,
++                source.area()<=4096,nearest.area()<=4096,points(&source.indices),points(&nearest.indices),compatible);
++        }
++        if bypass {
++            eprintln!("{{\"event\":\"veto_intervention\",\"source\":{},\"target\":{},\"kind\":\"elongated_support\"}}",index.0,infos[0].index.0);
++        }
++        let effective_reason = if bypass {
++            if protects_ring && self.local_source_has_hole(index) {Some("closed_barrier")} else {None}
++        } else {reason};
++        if let Some(reason) = effective_reason {
+             if std::env::var_os("CHROMAPATH_PROBE_LOG").is_some() {
+                 eprintln!("{{\"event\":\"local_veto\",\"kind\":\"{}\",\"from\":{},\"area\":{},\"target\":{}}}",reason,index.0,source.area(),infos[0].index.0);
+             }
+@@ -742,6 +771,26 @@ impl BuilderImpl {
+         Some(parts.into_iter().map(|(id,px)| (ClusterIndex(id),px)).collect())
+     }
+ 
++    // PCA of the support alone, or unique-coordinate source/support union.
++    // A layered destination can repeat coordinates: do not weight duplicates.
++    fn local_support_elongated(&self, source: ClusterIndex, target: ClusterIndex, union: bool) -> bool {
++        let mut points = self.get_cluster(target).indices.clone();
++        if union {points.extend_from_slice(&self.get_cluster(source).indices);}
++        points.sort_unstable();
++        points.dedup();
++        let n = points.len() as f64;
++        if n < 2. {return false;}
++        let (mut sx,mut sy,mut xx,mut yy,mut xy) = (0.,0.,0.,0.,0.);
++        for p in points {
++            let (x,y) = ((p % self.width) as f64,(p / self.width) as f64);
++            sx+=x; sy+=y; xx+=x*x; yy+=y*y; xy+=x*y;
++        }
++        let (a,b,c) = (xx/n-(sx/n).powi(2),yy/n-(sy/n).powi(2),xy/n-sx*sy/(n*n));
++        let tr = a+b;
++        let disc = ((a-b).powi(2)+4.*c*c).sqrt();
++        tr > 0. && tr+disc >= 16.*(tr-disc).max(0.)
++    }
++
+     // Exact digital topology: foreground 8-neighbours / background 4-neighbours.
+     // Euler number from 2x2 cells; O(source area), no full-image flood or radius.
+     fn local_source_has_hole(&self, index: ClusterIndex) -> bool {

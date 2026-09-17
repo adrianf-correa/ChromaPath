@@ -1,0 +1,257 @@
+--- a/src/path/smooth.rs
++++ b/src/path/smooth.rs
+@@ -88,6 +88,10 @@ impl SubdivideSmooth {
+             }
+ 
+             // If this point is a splice point, reset the displacement
++            if std::env::var_os("CHROMAPATH_FIT_TRACE").is_some() {
++                eprintln!("{{\"event\":\"fit_turn\",\"i\":{},\"point\":[{},{}],\"turn\":{},\"accumulated\":{},\"cut\":{}}}",
++                    i,path[i].x,path[i].y,angle_diff,angle_disp,splice_points[i]);
++            }
+             if splice_points[i] {
+                 angle_disp = 0.0;
+             }
+@@ -98,6 +102,10 @@ impl SubdivideSmooth {
+ 
+     /// Takes a splice of points, returns 4 control points representing the approximating Bezier curve using a curve-fitter.
+     pub fn fit_points_with_bezier(points: &[PointF64]) -> [PointF64; 4] {
++        Self::fit_points_with_bezier_logged(points, true)
++    }
++
++    pub fn fit_points_with_bezier_logged(points: &[PointF64], trace: bool) -> [PointF64; 4] {
+             
+         let opt = bezier::Curve::fit_from_points(points, 10.0);
+         match opt {
+@@ -113,7 +121,14 @@ impl SubdivideSmooth {
+     
+                 let (p2, p3) = curve.control_points;
+     
+-                Self::retract_handles(&p1, &p2, &p3, &p4)
++                let result = Self::retract_handles(&p1, &p2, &p3, &p4);
++                if trace && std::env::var_os("CHROMAPATH_FIT_TRACE").is_some() {
++                    eprintln!("{{\"event\":\"fit_segment\",\"points\":{:?},\"returned_curves\":{},\"raw_controls\":{:?},\"controls\":{:?}}}",
++                        points.iter().map(|p| [p.x,p.y]).collect::<Vec<_>>(), curves.len(),
++                        [p1,p2,p3,p4].iter().map(|p| [p.x,p.y]).collect::<Vec<_>>(),
++                        result.iter().map(|p| [p.x,p.y]).collect::<Vec<_>>());
++                }
++                result
+             }
+         }
+     }
+@@ -232,4 +247,4 @@ impl SubdivideSmooth {
+         }
+         [*a, *b, *c, *d]
+     }
+-}
+\ No newline at end of file
++}
+--- a/src/path/spline.rs
++++ b/src/path/spline.rs
+@@ -72,14 +72,26 @@ impl Spline {
+         segment_length: f64, max_iterations: usize, splice_threshold: f64
+     ) -> Self {
+         let path = PathI32::image_to_path(image, clockwise, PathSimplifyMode::Polygon);
++        if std::env::var_os("CHROMAPATH_FIT_TRACE").is_some() {
++            eprintln!("{{\"event\":\"fit_polygon\",\"points\":{:?},\"corners\":{:?}}}",
++                path.path.iter().map(|p| [p.x,p.y]).collect::<Vec<_>>(),
++                SubdivideSmooth::find_corners(&path, corner_threshold));
++        }
++        let support: Vec<_> = path.path.iter().zip(SubdivideSmooth::find_corners(&path, corner_threshold))
++            .map(|(p,c)| (p.to_point_f64(),c)).collect();
+         let path = path.smooth(corner_threshold, outset_ratio, segment_length, max_iterations);
+-        Self::from_path_f64(&path, splice_threshold)
++        Self::from_path_f64_with_support(&path, splice_threshold, &support)
+     }
+ 
+     /// Returns a spline by curve-fitting a path.
+     /// 
+     /// Splice threshold is specified in radians.
+     pub fn from_path_f64(path: &PathF64, splice_threshold: f64) -> Self {
++        Self::from_path_f64_with_support(path, splice_threshold, &[])
++    }
++
++    fn from_path_f64_with_support(path: &PathF64, splice_threshold: f64,
++                                 support: &[(PointF64, bool)]) -> Self {
+         // First locate all the splice points
+         let mut splice_points = SubdivideSmooth::find_splice_points(&path, splice_threshold);
+         if std::env::var_os("CHROMAPATH_CURVE_ANCHOR").is_some() {
+@@ -109,6 +121,12 @@ impl Spline {
+         }
+         let path = &path.path[0..path.len()-1];
+         let len = path.len();
++        let variant = std::env::var("CHROMAPATH_FIT_VARIANT").unwrap_or_default();
++        Self::repair_support_splices(path, support, &mut splice_points, &variant);
++        if std::env::var_os("CHROMAPATH_FIT_TRACE").is_some() {
++            eprintln!("{{\"event\":\"fit_path\",\"points\":{:?},\"cuts\":{:?}}}",
++                path.iter().map(|p| [p.x,p.y]).collect::<Vec<_>>(), splice_points);
++        }
+         if len<=1 {
+             return Self::new(PointF64 {x:0.0,y:0.0});
+         }
+@@ -118,41 +136,76 @@ impl Spline {
+             return result;
+         }
+ 
+-        // This vector stores the indices
+-        let mut cut_points: Vec<usize> = splice_points.iter()
+-            .enumerate()
+-            .filter(|(_, &cut)| {cut})
+-            .map(|(i, _)| {i})
+-            .collect();
+-
+-        if cut_points.is_empty() {
+-            cut_points.push(0);
+-        }
+-        if cut_points.len() == 1 {
+-            cut_points.push((cut_points[0]+len/2)%len);
+-        }
++        let mut cut_points: Vec<usize> = splice_points.iter().enumerate()
++            .filter_map(|(i,cut)| if *cut {Some(i)} else {None}).collect();
++        if cut_points.is_empty() { cut_points.push(0); }
++        if cut_points.len() == 1 { cut_points.push((cut_points[0]+len/2)%len); }
+         let num_cut_points = cut_points.len();
+-
+-        let mut result = Self::new(PointF64 {x:0.0,y:0.0}); // Dummy initialization
++        let mut result = Self::new(PointF64 {x:0.0,y:0.0});
+         for i in 0..num_cut_points {
+-            let j = (i+1)%num_cut_points;
+-
+             let current = cut_points[i];
+-            let next = cut_points[j];
++            let next = cut_points[(i+1)%num_cut_points];
+             let subpath = Self::get_circular_subpath(path, current, next);
+             let bezier_points = SubdivideSmooth::fit_points_with_bezier(&subpath);
+-
+-            // Only the first curve need to add the first point
+-            if i==0 {
+-                result = Self::new(bezier_points[0]);
+-            }
+-            // Subsequent curves take their first point from previous curve's last point
++            if i==0 { result = Self::new(bezier_points[0]); }
+             result.add(bezier_points[1], bezier_points[2], bezier_points[3]);
+         }
+-
+         result
+     }
+ 
++    fn repair_support_splices(path: &[PointF64], support: &[(PointF64,bool)],
++                              splice_points: &mut [bool], variant: &str) {
++        let len=path.len();
++        if len < 3 || support.is_empty() { return; }
++        if variant == "support-back" || variant == "support-join" || variant == "junction-back" {
++            let original_cuts: Vec<_> = splice_points.iter().enumerate()
++                .filter_map(|(i,c)| if *c {Some(i)} else {None}).collect();
++            let is_corner = |p: PointF64| support.iter().any(|(q,c)| *q == p && *c);
++            let is_original = |p: PointF64| support.iter().any(|(q,_)| *q == p);
++            let cross = |a: PointF64,b: PointF64| a.x*b.y-a.y*b.x;
++            let orientation: f64 = (0..len).map(|i| cross(path[i],path[(i+1)%len])).sum();
++            let is_concave = |i: usize| cross(path[i]-path[(i+len-1)%len],
++                                           path[(i+1)%len]-path[i])*orientation < 0.0;
++            for k in 0..original_cuts.len() {
++                let start = original_cuts[k];
++                let end = original_cuts[(k+1)%original_cuts.len()];
++                // A subdivision sample became the anchor of an under-supported
++                // terminal cubic at a retained structural corner. Only repair
++                // this local splice if the existing safety retraction collapses
++                // both handles; do not change any mask or retained corner.
++                if (end+len-start)%len != 2 || is_original(path[start]) || !is_corner(path[end]) {
++                    continue;
++                }
++                if variant == "junction-back" {
++                    let next=(end+1)%len;
++                    // A bridge-side edge is bounded by two retained concave
++                    // corners. Its contact is not a generic convex detail.
++                    if !is_concave(end) || !is_corner(path[next]) || !is_concave(next) {
++                        continue;
++                    }
++                }
++                let part = Self::get_circular_subpath(path,start,end);
++                let fitted = SubdivideSmooth::fit_points_with_bezier_logged(&part, false);
++                if (fitted[1]-fitted[2]).norm() > f64::EPSILON * 128.0 { continue; }
++                let previous = original_cuts[(k+original_cuts.len()-1)%original_cuts.len()];
++                let mut replacement = None;
++                let mut i = (start+len-1)%len;
++                while i != previous {
++                    if is_original(path[i]) { replacement=Some(i); break; }
++                    i=(i+len-1)%len;
++                }
++                if variant == "support-join" || replacement.is_some() {
++                    splice_points[start]=false;
++                    if variant != "support-join" { splice_points[replacement.unwrap()]=true; }
++                    if std::env::var_os("CHROMAPATH_FIT_TRACE").is_some() {
++                        eprintln!("{{\"event\":\"fit_support_edit\",\"removed\":{},\"replacement\":{},\"end\":{}}}",
++                            start, if variant!="support-join" {replacement.unwrap()} else {previous}, end);
++                    }
++                }
++            }
++        }
++    }
++
+     /// Converts spline to svg path. Panic if the length of spline is not valid (not 1+3n for some integer n)
+     pub fn to_svg_string(&self, close: bool, offset: &PointF64, precision: Option<u32>) -> String {
+ 
+@@ -213,6 +266,64 @@ impl Spline {
+ mod tests {
+     use super::*;
+ 
++    fn junction_samples() -> (Vec<PointF64>, Vec<(PointF64,bool)>, Vec<bool>) {
++        let path: Vec<_> = [(20.,0.),(30.,10.),(24.,25.),(21.,23.),
++            (18.75,20.375),(17.,17.),(14.,6.),(4.,6.),(1.,17.),(-4.,25.),
++            (-10.,15.),(-10.,0.)].iter().map(|&(x,y)| PointF64::new(x,y)).collect();
++        let support = path.iter().enumerate().filter(|(i,_)| *i != 4)
++            .map(|(i,p)| (*p,i==6 || i==7)).collect();
++        let cuts = (0..path.len()).map(|i| [0,4,6,7,9].contains(&i)).collect();
++        (path,support,cuts)
++    }
++
++    #[test]
++    fn junction_fit_moves_only_subdivision_anchor_and_keeps_contacts() {
++        let (path,support,mut cuts)=junction_samples();
++        Spline::repair_support_splices(&path,&support,&mut cuts,"junction-back");
++        assert_eq!(cuts.iter().enumerate().filter_map(|(i,c)| if *c {Some(i)} else {None})
++            .collect::<Vec<_>>(),vec![0,3,6,7,9]);
++    }
++
++    #[test]
++    fn junction_fit_preserves_original_anchor() {
++        let (path,mut support,mut cuts)=junction_samples();
++        support.push((path[4],false));
++        let before=cuts.clone();
++        Spline::repair_support_splices(&path,&support,&mut cuts,"junction-back");
++        assert_eq!(cuts,before);
++    }
++
++    #[test]
++    fn junction_fit_requires_both_structural_contacts() {
++        let (path,mut support,mut cuts)=junction_samples();
++        for (p,c) in &mut support { if *p==path[7] { *c=false; } }
++        let before=cuts.clone();
++        Spline::repair_support_splices(&path,&support,&mut cuts,"junction-back");
++        assert_eq!(cuts,before);
++    }
++
++    #[test]
++    fn junction_fit_disabled_and_missing_support_are_exact() {
++        let (path,support,cuts)=junction_samples();
++        for (mode,metadata) in [("",&support[..]),("junction-back",&[][..])] {
++            let mut after=cuts.clone();
++            Spline::repair_support_splices(&path,metadata,&mut after,mode);
++            assert_eq!(after,cuts);
++        }
++    }
++
++    #[test]
++    fn junction_fit_is_translation_rotation_and_scale_independent() {
++        for scale in [0.5,1.,2.] {
++            let (path,support,mut cuts)=junction_samples();
++            let transform=|p: PointF64| PointF64::new(173.-p.y*scale,91.+p.x*scale);
++            let path: Vec<_>=path.into_iter().map(transform).collect();
++            let support: Vec<_>=support.into_iter().map(|(p,c)| (transform(p),c)).collect();
++            Spline::repair_support_splices(&path,&support,&mut cuts,"junction-back");
++            assert!(cuts[3] && !cuts[4] && cuts[6] && cuts[7]);
++        }
++    }
++
+     #[test]
+     fn test_spline_to_svg() {
+         let spline = Spline {

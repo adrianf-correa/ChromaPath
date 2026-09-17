@@ -13,7 +13,15 @@ import urllib.request
 import zipfile
 
 
-def prepare(root, cache, alpha=False, offline=False, local=False):
+def prepare(root, cache, alpha=False, offline=False, local=False, guards=False, open_strokes=False,
+            continuity=False, junctions=False, contact_loss=False, contact_tip=False,
+            seam_contours=False, residual_audit=False, neck_fit=False):
+    residual_audit = residual_audit or neck_fit
+    seam_contours = seam_contours or residual_audit
+    contact_tip = contact_tip or seam_contours
+    contact_loss = contact_loss or contact_tip
+    junctions = junctions or contact_loss
+    continuity = continuity or junctions
     root = root.resolve()
     root.mkdir(parents=True, exist_ok=True)
     cache = cache.resolve() if cache else root
@@ -51,11 +59,56 @@ def prepare(root, cache, alpha=False, offline=False, local=False):
     for extra in (["--check"], []):
         subprocess.run(["git", "apply", "--no-index", *extra, str(patch)], cwd=upstream, check=True)
     print("Applied isolated instrumentation and two rejected experimental candidates")
-    if local:
+    if local or guards or open_strokes or continuity:
         patch = Path(__file__).with_name("visioncortex-0.8.10-local-split.patch").resolve()
         for extra in (["--check"], []):
             subprocess.run(["git", "apply", "--no-index", *extra, str(patch)], cwd=upstream, check=True)
         print("Applied isolated local partition experiment")
+    if guards or open_strokes or continuity:
+        patch = Path(__file__).with_name("visioncortex-0.8.10-stroke-guard.patch").resolve()
+        for extra in (["--check"], []):
+            subprocess.run(["git", "apply", "--no-index", *extra, str(patch)], cwd=upstream, check=True)
+        print("Applied isolated stroke veto candidates (not production)")
+    if open_strokes or continuity:
+        patch = Path(__file__).with_name("visioncortex-0.8.10-open-strokes.patch").resolve()
+        for extra in (["--check"], []):
+            subprocess.run(["git", "apply", "--no-index", *extra, str(patch)], cwd=upstream, check=True)
+        print("Applied isolated open-stroke context and candidates")
+    if continuity:
+        patch = Path(__file__).with_name("visioncortex-0.8.10-continuity.patch").resolve()
+        for extra in (["--check"], []):
+            subprocess.run(["git", "apply", "--no-index", *extra, str(patch)], cwd=upstream, check=True)
+        print("Applied isolated continuity ablation and geometry candidates")
+    if junctions:
+        patch = Path(__file__).with_name("visioncortex-0.8.10-junction.patch").resolve()
+        for extra in (["--check"], []):
+            subprocess.run(["git", "apply", "--no-index", *extra, str(patch)], cwd=upstream, check=True)
+        print("Applied isolated junction contact ablation and candidates")
+    if contact_loss:
+        patch = Path(__file__).with_name("visioncortex-0.8.10-contact-loss.patch").resolve()
+        for extra in (["--check"], []):
+            subprocess.run(["git", "apply", "--no-index", *extra, str(patch)], cwd=upstream, check=True)
+        print("Applied diagnostic final-contact reassignment (not a candidate)")
+    if contact_tip:
+        patch = Path(__file__).with_name("visioncortex-0.8.10-contact-tip.patch").resolve()
+        for extra in (["--check"], []):
+            subprocess.run(["git", "apply", "--no-index", *extra, str(patch)], cwd=upstream, check=True)
+        print("Applied isolated singleton-tip comparison (not production)")
+    if seam_contours:
+        patch = Path(__file__).with_name("visioncortex-0.8.10-seam-contours.patch").resolve()
+        for extra in (["--check"], []):
+            subprocess.run(["git", "apply", "--no-index", *extra, str(patch)], cwd=upstream, check=True)
+        print("Applied isolated contour-stage audit and two candidate rules (not production)")
+    if residual_audit:
+        patch = Path(__file__).with_name("visioncortex-0.8.10-residual-audit.patch").resolve()
+        for extra in (["--check"], []):
+            subprocess.run(["git", "apply", "--no-index", *extra, str(patch)], cwd=upstream, check=True)
+        print("Applied isolated residual ownership audit and color hypothesis (not production)")
+    if neck_fit:
+        patch = Path(__file__).with_name("visioncortex-0.8.10-neck-fit.patch").resolve()
+        for extra in (["--check"], []):
+            subprocess.run(["git", "apply", "--no-index", *extra, str(patch)], cwd=upstream, check=True)
+        print("Applied isolated junction fit trace and support candidates (not production)")
 
 
 if __name__ == "__main__":
@@ -65,5 +118,16 @@ if __name__ == "__main__":
     parser.add_argument("--alpha", action="store_true")
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--local", action="store_true")
+    parser.add_argument("--guards", action="store_true")
+    parser.add_argument("--open-strokes", action="store_true")
+    parser.add_argument("--continuity", action="store_true")
+    parser.add_argument("--junctions", action="store_true")
+    parser.add_argument("--contact-loss", action="store_true")
+    parser.add_argument("--contact-tip", action="store_true")
+    parser.add_argument("--seam-contours", action="store_true")
+    parser.add_argument("--residual-audit", action="store_true")
+    parser.add_argument("--neck-fit", action="store_true")
     args = parser.parse_args()
-    prepare(args.root, args.cache, args.alpha, args.offline, args.local)
+    prepare(args.root, args.cache, args.alpha, args.offline, args.local, args.guards, args.open_strokes,
+            args.continuity, args.junctions, args.contact_loss, args.contact_tip, args.seam_contours,
+            args.residual_audit, args.neck_fit)

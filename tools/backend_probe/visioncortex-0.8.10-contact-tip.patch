@@ -1,0 +1,52 @@
+--- a/src/color_clusters/builder.rs
++++ b/src/color_clusters/builder.rs
+@@ -620,5 +620,5 @@ impl BuilderImpl {
+         }).collect();
+         if candidates.len() < 2 { return None; }
+-        let partial = mode == "local-guard-anchor" || mode == "local-guard-contact";
++        let partial = mode == "local-guard-anchor" || mode == "local-guard-contact" || mode == "local-guard-contact-tip";
+         let ribbon = mode == "local-guard-ribbon" || mode == "local-guard-ribbon2"
+             || mode == "local-guard-support" || mode == "local-guard-union" || partial;
+@@ -647,5 +647,5 @@ impl BuilderImpl {
+         let compatible = !narrow_support || match mode {
+             "local-guard-support" => self.local_support_elongated(index, infos[0].index, false),
+-            "local-guard-union" | "local-guard-anchor" | "local-guard-contact" => self.local_support_elongated(index, infos[0].index, true),
++            "local-guard-union" | "local-guard-anchor" | "local-guard-contact" | "local-guard-contact-tip" => self.local_support_elongated(index, infos[0].index, true),
+             _ => true,
+         };
+@@ -781,6 +781,6 @@ impl BuilderImpl {
+             }
+         }
++        let mut protected = BTreeMap::<u32,u32>::new();
+         if partial && !contacts.is_empty() {
+-            let mut protected = BTreeMap::<u32,u32>::new();
+             if mode == "local-guard-anchor" {
+                 for (&p,ids) in &contacts {
+@@ -817,4 +817,27 @@ impl BuilderImpl {
+                 eprintln!("{{\"event\":\"local_contact\",\"from\":{},\"mode\":\"{}\",\"protected_count\":{},\"points_complete\":{},\"points\":[{}],\"witnesses_complete\":{},\"witnesses\":[{}]}}",index.0,mode,protected.len(),protected.len()<=4096,points,contacts.len()<=4096,witnesses);
+             }
+         }
++        // A singleton left beside the protected contact run can cut the tip of
++        // a thin continuation. Compare this local attachment hypothesis without
++        // changing the original anchor/contact candidates or any global merge.
++        if mode == "local-guard-contact-tip" && !protected.is_empty() {
++            let mut counts = BTreeMap::<u32,usize>::new();
++            for &target in assigned.values() {*counts.entry(target).or_default() += 1;}
++            let mut changed = Vec::new();
++            for &p in &source.indices {
++                if protected.contains_key(&p) || counts[&assigned[&p]] != 1 {continue;}
++                let targets: std::collections::BTreeSet<u32> = adjacent(p).into_iter().flatten()
++                    .filter_map(|q|protected.get(&q).copied()).collect();
++                if targets.len() == 1 {
++                    let target = *targets.iter().next().unwrap();
++                    changed.push((p, assigned[&p], target));
++                }
++            }
++            for (p, previous, target) in changed {
++                assigned.insert(p, target);
++                if std::env::var_os("CHROMAPATH_PROBE_LOG").is_some() {
++                    eprintln!("{{\"event\":\"contact_tip\",\"from\":{},\"pixel\":{},\"previous\":{},\"target\":{}}}",index.0,p,previous,target);
++                }
++            }
++        }
+         // Diagnostic only: change one final proposal assignment, after the

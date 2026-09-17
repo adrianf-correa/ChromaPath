@@ -18,7 +18,9 @@ from tools.backend_probe.inspect import probe
 from tools.local_split_metrics import audit_split_events
 
 
-def run(baseline, output, node, control=None, local_wasm=None):
+def run(baseline, output, node, control=None, local_wasm=None, guards=False, open_strokes=False,
+        continuity=False, junctions=False, contact_tip=False):
+    junctions = junctions or contact_tip
     reports = json.loads(baseline.read_text())["reports"]
     output.mkdir(parents=True, exist_ok=False)
     rows, jobs = [], []
@@ -40,8 +42,29 @@ def run(baseline, output, node, control=None, local_wasm=None):
                 image = preprocess_image(prepared)
                 rgba = directory / "input.rgba"
                 rgba.write_bytes(image.tobytes())
-                for name, patch in (("native-probe", ""), ("geodesic", "local-geodesic"),
-                                    ("contact", "local-contact"), ("long", "local-long")):
+                choices = (("native-probe", ""), ("geodesic", "local-geodesic"),
+                           ("contact", "local-contact"), ("long", "local-long"))
+                if guards:
+                    choices = (("native-probe", ""), ("long", "local-long"),
+                               ("adjacent", "local-guard-adjacent"), ("span", "local-guard-span"),
+                               ("diagonal", "local-guard-diagonal"), ("barrier", "local-guard-barrier"))
+                if open_strokes:
+                    choices = (("native-probe", ""), ("barrier", "local-guard-barrier"),
+                               ("chain", "local-guard-chain"), ("ring", "local-guard-ring"),
+                               ("open", "local-guard-open"), ("ribbon2", "local-guard-ribbon2"),
+                               ("ribbon", "local-guard-ribbon"))
+                if continuity:
+                    choices = (("native-probe", ""), ("barrier", "local-guard-barrier"),
+                               ("ribbon", "local-guard-ribbon"), ("support", "local-guard-support"),
+                               ("union", "local-guard-union"))
+                if junctions:
+                    choices = (("native-probe", ""), ("barrier", "local-guard-barrier"),
+                               ("ribbon", "local-guard-ribbon"), ("support", "local-guard-support"),
+                               ("union", "local-guard-union"), ("anchor", "local-guard-anchor"),
+                               ("contact-run", "local-guard-contact"))
+                if contact_tip:
+                    choices += (("contact-tip", "local-guard-contact-tip"),)
+                for name, patch in choices:
                     stem = directory / name
                     raw = probe(node, local_wasm, rgba, image.size, prep["filter_speckle"], stem, patch, 0)
                     if name == "native-probe":
@@ -104,5 +127,11 @@ if __name__ == "__main__":
     parser.add_argument("--node", required=True)
     parser.add_argument("--control", type=Path)
     parser.add_argument("--local-wasm", type=Path)
+    parser.add_argument("--guards", action="store_true")
+    parser.add_argument("--open-strokes", action="store_true")
+    parser.add_argument("--continuity", action="store_true")
+    parser.add_argument("--junctions", action="store_true")
+    parser.add_argument("--contact-tip", action="store_true")
     args = parser.parse_args()
-    run(args.baseline, args.output, args.node, args.control, args.local_wasm)
+    run(args.baseline, args.output, args.node, args.control, args.local_wasm, args.guards, args.open_strokes,
+        args.continuity, args.junctions, args.contact_tip)

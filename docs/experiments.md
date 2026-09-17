@@ -1143,6 +1143,451 @@ experimento limitado, preservando todos os controles atuais.
 
 Produção intacta; sem commit ou push.
 
+## 2026-09-17 — Thin-neck: fase dos cortes e suporte do ajuste na junção
+
+**Checkpoint mais recente. Somente experimento; nada promovido a produção.**
+O objeto da investigação foi exclusivamente `thin-neck-192-phase0.5`.
+Outras imagens só foram executadas depois de a candidata passar no gate local,
+como regressão, sem tentar corrigir seus mecanismos. A correção das seams e o
+modo cromático anterior não foram editados. Esta rodada usou `contact-tip`,
+**sem ativar a hipótese cromática**; portanto seu gate de 54 não deve ser
+confundido com o gate anterior de `contact-tip-color`.
+
+### Cadeia causal comprovada
+
+A instrumentação nova registra o polígono com suas quinas, cada giro e seu
+acumulado, todas as amostras suavizadas, cortes, subconjuntos enviados ao
+`flo_curves`, controles antes/depois de `retract_handles` e tangentes das
+extremidades. Controle e `contact-tip` instrumentados reproduziram SVG e RGBA
+salvos exatamente. A ablação que devolve apenas a ponta direita também foi
+repetida, sem virar regra.
+
+Coordenadas abaixo são **evidência**, não parâmetros do algoritmo. As listas
+Rust do path azul são relativas ao retângulo do cluster: somar `(19,44)`
+para obter coordenadas na imagem.
+
+1. As duas pontas continuam azuis em `contact-tip`: `(72,69)` e `(120,69)`.
+   No polígono, a borda superior da ponte muda de `(72,70)–(121,70)` para
+   `(73,69)–(120,69)`. Na saída para o arco direito, `(122,60),(128,51)`
+   passam a `(123,58),(129,50)`. As quatro quinas estruturais da ponte
+   continuam marcadas: não é uma quina simplesmente esquecida.
+2. `find_splice_points` percorre o contorno fechado, acumula rotação e zera o
+   acumulado em cada corte. A mudança da entrada no arco muda a **fase de
+   todos os cortes seguintes**. O primeiro corte superior do círculo muda
+   de `(137,45)` para `(138.85546875,44.390625)`, depois os demais cortes
+   se deslocam em cascata. O trecho inferior em discussão tem as mesmas
+   amostras em ambos os casos; não recebeu pixels novos.
+3. No controle, o corte inferior está em `(127,89)`; com as pontas, fica em
+   `(124.75,86.375)`, uma amostra criada pela subdivisão, não um vértice do
+   polígono. No ponto anterior `(127,89)`, o acumulado é só `36.320578°`;
+   em `(124.75,86.375)`, chega a `49.514297°` e cruza o limiar existente
+   de 45°. Esse corte vira uma âncora obrigatória da curva final.
+4. A última cúbica até a junção passa de quatro amostras
+   `[(127,89),(124.75,86.375),(123,83),(120,72)]` para somente as três
+   últimas. A tangente inicial muda de `(-0.650791,-0.759257)` para
+   `(-0.460317,-0.887755)`; a final permanece `(0.263117,0.964764)`.
+5. Para essas três amostras, o fit produz controles
+   `(121.250526,79.626014)` e `(123.333433,84.222589)`. O teste de
+   cruzamento de `retract_handles` é acionado e **ambos** são recolhidos
+   para `(123,83)`. No controle os controles são
+   `(122.322690,83.543138)` e `(122.086162,79.649260)`, sem recolhimento.
+   A amostra deslocada, agora âncora, também fixa o contorno perto do erro
+   máximo renderizado `(124.5,86)`.
+
+Logo, não basta dizer que um pixel contaminou a tangente do círculo: a
+causa encontrada é **alteração da fase dos cortes → âncora de subdivisão
+num trecho terminal com suporte curto → tangente diferente e controles
+recolhidos**. O trecho problemático não cruza a quina para ajustar também
+a reta da ponte. Todas as chamadas observadas ao fitter retornaram uma só
+curva, descartando neste caso a hipótese de truncamento de múltiplas curvas.
+Ordem de paths, fill-rule, cor e pós-processamento não mudam nessa correção.
+
+### Candidatas pequenas testadas na sonda
+
+O patch `tools/backend_probe/visioncortex-0.8.10-neck-fit.patch` acrescenta
+`CHROMAPATH_FIT_TRACE` e três variantes opt-in. Metadados de vértices/quinas
+do polígono acompanham a suavização, sem modificar as amostras.
+
+- `support-join`: remove o corte de subdivisão antes de uma cúbica de três
+  amostras com controles recolhidos que termina numa quina preservada.
+  Melhora o máximo do círculo, mas aumenta a falta local na junção de
+  `0.3125` para `0.875 px²`. **Rejeitada por trocar defeitos.**
+- `support-back`: desloca somente esse corte para o vértice original
+  anterior, sem atravessar o corte precedente; não move quinas de contato.
+  Passa localmente, mas altera 13/54 SVGs e cinco renders reais perante
+  a combinação anterior das seams. Há pioras de área: abrangência excessiva.
+- `junction-back`: aplica o mesmo deslocamento **somente** quando a aresta
+  seguinte é limitada por duas quinas originais côncavas relativamente à
+  orientação do contorno. Distingue uma junção/gargalo de quinas convexas
+  comuns. É a candidata preferida **ainda experimental**.
+
+A regra não conhece círculos, cores, IDs, nomes de fixtures ou coordenadas.
+No alvo, apenas o corte 68 é removido e o 67 é ativado. Polígono, pontos
+suavizados e segmentação são idênticos a `contact-tip`; dois trechos cúbicos
+adjacentes são reajustados, conservando as duas quinas da ponte e seus pixels.
+
+| Variante | Falta na ponte (px²) | Máximo círculo direito (px, 4×) | Falta na junção direita (px²) |
+| --- | ---: | ---: | ---: |
+| Controle, fusão inteira | 21 | 0.750000 | 5.0625 |
+| Contact-tip | 0 | 0.790569 | 0.3125 |
+| Devolver ponta direita, diagnóstico | 4.125 | 0.750000 | 5.0625 |
+| Support-join | 0 | 0.707107 | 0.8750 |
+| Junction-back | 0 | 0.707107 | 0.0625 |
+
+Todas essas versões têm um componente azul e nenhum furo; a candidata
+preserva a conectividade círculo–ponte–círculo. O máximo global do alvo volta
+a `0.75 px`; a divergência de área do círculo cai de `55.375` para
+`54.6875 px²`. A largura aumentada da ponte já presente em `contact-tip`
+não é corrigida: sua divergência continua `42 px²`, embora sem área faltante.
+Em zoom, a âncora obrigatória deixa de marcar a pequena deformação inferior.
+Checagem adicional do círculo em 8× e 16× confirma que não é apenas efeito
+do gate de 4×: em 16× o máximo passa de `0.752600` para `0.707107 px`, e
+o XOR local de `54.351563` para `54.074219 px²` (ROI de auditoria diferente
+da medição em 4×). A métrica continua sendo distância em grade, não Hausdorff
+vetorial exato.
+
+### Validação ampliada, somente após passar no alvo
+
+Comparador: `contact-tip` + as duas proteções existentes das seams, **sem**
+regra cromática. `junction-back` mantém **52/54 SVGs exatamente iguais**.
+Os únicos alterados são dois tamanhos de `thin-neck`:
+
+- 192 px/fase 0.5: gate passa; divergência total `255.875 → 255.3125 px²`.
+- 384 px/fase 0.5: máximo, cobertura das regiões e topologia não pioram,
+  mas a divergência total sobe `520.5625 → 521.75 px²`. **Regressão de área
+  registrada, não ocultada pela contagem de aprovações.** Não foi investigada
+  como novo alvo nesta rodada.
+
+O gate conservado fica em **2/54 reprovações**, ambas já existentes e não
+alteradas (`arcs-192-phase0`, `curved-stroke-384-phase0`). Todas as seams,
+inclusive as três corrigidas, têm SVG exatamente igual ao comparador.
+Cobertura raster e segmentação permaneceram idênticas em 54/54.
+
+Nas 12 imagens reais, **11/12 renders são exatos à combinação anterior**;
+só Mickey muda: 57 pixels RGB, 34 acima de diferença 8, numa borda interna
+preta/vermelha/branca. O recorte ampliado foi inspecionado: muda a curvatura
+de um detalhe estreito. Não há referência vetorial para declarar ganho de
+fidelidade ali. A vaca conserva exatamente o resultado das seams; os seus
+sete pixels distintos do `contact-tip` puro já existiam antes desta rodada.
+
+Verificações: **120 testes Python passando** (116 anteriores + quatro,
+integrações WASM habilitadas, sem skips); **128 testes Rust + dois doctests**;
+build WASM offline; **66/66 SVGs e RGBA anteriores exatos com novas flags
+desligadas**; **36/36 SVGs de produção exatos à baseline**. `prepare.py
+--neck-fit` reconstruiu a cadeia com `git apply --check`. Os 41 arquivos
+Rust coincidem após normalizar EOL/espaços finais (35 byte-exatos; 38 apenas
+com EOL normalizado). O build da árvore reconstruída também passou e
+reproduziu SVG bruto, final e RGBA das quatro variantes locais exatamente.
+Os hashes dos dois binários são distintos e estão registrados; não se afirma
+identidade binária entre caminhos de compilação diferentes.
+
+Relatórios autoritativos sob `outputs/backend-investigation/`:
+`neck-fit-{trace,support,junction}`, `neck-{fit,junction}-{full,real}`,
+`neck-fit-disabled`, `neck-fit-production`, `neck-fit-rebuilt-check` e
+`neck-fit-final-review`. Este último agrega cadeia causal, controles,
+regressões, zooms corretos com a translação da referência e medições 8×/16×.
+`neck-fit-review` foi preliminar; `neck-fit-review-final` teve falha de
+namespace na renderização. Não usar seus gráficos no lugar da revisão final.
+
+**Conclusão:** causa geométrica identificada e alvo corrigido sem perder a
+ponte nem sua topologia, mas ainda não há evidência de segurança geral.
+`junction-back` é compensação local para um corte com suporte inadequado,
+não eliminação da sensibilidade global da fase dos cortes. Não promover.
+Próximo incremento: verificar estabilidade por sentido/início de percurso e
+transformações da mesma junção, além de explicar a pequena regressão de
+área em 384 px e aprovar o detalhe real alterado, antes de qualquer integração.
+Testes sintéticos já cobrem translação, rotação e escala, não garantem
+invariância à reversão do contorno. Sem commit/push; `src/` intacto.
+
+## 2026-09-16 — Três perdas residuais após a correção experimental das seams
+
+Checkpoint anterior ao diagnóstico geométrico de 17/09 acima; as seções
+seguintes registram etapas anteriores da mesma investigação.
+
+Escopo desta rodada: `arcs-192-phase0`, `thin-neck-192-phase0.5` e
+`curved-stroke-384-phase0`. A correção `hole-run-relative` + `curve-anchor` das
+seams permaneceu isolada e não foi modificada. Os registros
+`residual-stage-audit`, `residual-split-ablation` e `residual-ownership-audit`
+confrontam o mesmo raster de entrada com controle nativo e `contact-tip`.
+Omitir uma divisão por vez foi **ablação diagnóstica**: IDs e coordenadas desses
+registros nunca entram no algoritmo proposto.
+
+| Caso | Primeira divergência causal | Propagação até o gate | Omissão dessa divisão |
+| --- | --- | --- | --- |
+| `arcs-192-phase0` | A região rejeitada de 17 px é dividida: 10 px para azul e 7 para branco, embora os 7 sejam antialias azul-escuro. | A máscara já perde esses pixels; contorno e Bézier ampliam a diferença. Máximo final 1,00→1,0308 px. | SVG bruto e RGBA voltam **byte a byte** ao controle; máximo 1,00 px. |
+| `thin-neck-192-phase0.5` | De uma faixa rejeitada de 55 px, 53 ficam com branco e 2 pontas passam a dois componentes azuis. | A segmentação muda só 2 pixels. A ponte melhora (área descoberta na ROI: 21→0 px²), mas a curva do círculo direito passa a errar 0,7906 em vez de 0,75 px. Polígono e suavização já têm pico 0,7906 em ambos; somente o Bézier do controle o reduz a 0,75. | SVG/RGBA voltam exatamente ao controle, mas a ponte perde os 21 px²; veto completo não é solução. |
+| `curved-stroke-384-phase0` | Região rejeitada de 20 px: 12 para branco, 8 para azul no arco. | Máscara e contornos mudam. O SVG **bruto** melhora a ROI da elipse (373,3125→373 px² descobertos), mas no SVG final o gate compara 368,125→368,1875 px². O pós-processador não muda nenhuma geometria/path: só 3/8 fills no controle e 4/9 no `contact-tip`; o render/classificador de antialias após essas trocas amplifica a diferença para o sinal contrário. | SVG bruto e RGBA voltam exatamente ao controle; ROI final volta a 368,125 px². |
+
+Assim, os três compartilham **a primeira operação divergente** (partição/fusão
+de uma região rejeitada), mas não a mesma falha estrutural final: borda
+atribuída ao fundo em `arcs`, troca de curvatura induzida por duas pontas em
+`thin-neck`, e interação entre geometria já diferente e recoloração/render na
+curva de 384 px. Extração, polígono, suavização, Bézier e SVG foram medidos
+separadamente; não há evidência de um `fill-rule` ou de uma seam comum aos três.
+
+### Hipóteses testadas apenas na sonda
+
+`visioncortex-0.8.10-residual-audit.patch` adiciona um observador de origem e
+o modo **isolado** `local-guard-contact-tip-color`. A regra compara o pixel
+original com as cores dos destinos *já presentes* na partição; só propõe
+reassociação se a distância RGB quadrática atual superar em 2× a alternativa.
+Continua exigindo cobertura e ligação de todos os pixels. O primeiro ensaio,
+sem restringir o tipo de borda, resolveu `arcs` e a curva de 384 px, mas criou
+uma ilhota coral de 1 pixel em cada uma das seams de 192 e 384 px. Gate: **3/54**
+reprovados (`seam-192-phase0.5`, `seam-384-phase0.5` e `thin-neck`). Rejeitado.
+
+A segunda hipótese só executa essa correção quando os dois destinos usados na
+partição formam um par **neutro/colorido** (canais do neutro variam no máximo
+8 unidades). O limiar 8 e a razão 2 são hipóteses, não parâmetros aprovados.
+Isso impede o salto azul→coral nas seams e não usa cor/ID/coordenada de fixture
+como condição. No alvo, o máximo de `arcs` caiu de 1,0308 para **0,9014 px**;
+na elipse de 384 px a área descoberta final caiu de 368,1875 para
+**355,3125 px²**. `thin-neck` ficou em 0,7906 px, ainda acima do controle
+0,75. As três seams corrigidas continuam com coral residual zero, topologia
+correta e máximo 0,7071 px.
+
+Recalculando a topologia **a partir da máscara nova** (não da máscara antiga),
+o gate estrito ficou em **1/54 reprovado**, apenas `thin-neck-192-phase0.5`.
+Houve 14/54 máscaras alteradas e descritores segmentados de área diferentes
+do `contact-tip`, mas **nenhuma** mudou contagem de componentes ou buracos;
+nenhuma ficou com pixel raster descoberto. Isso não equivale a
+aprovação. Contra o candidato anterior das seams, não apenas contra o controle
+nativo, pioraram seis medições: `thin-neck-384-phase0.5` (+44,3125 px² de
+diferença total e máximo 0,75→0,7906), quatro `inclined-neck` em diferença
+total (+1,75 a +4,25 px²) e `curved-stroke-384-phase0.5` na cobertura da
+elipse (300,6875→307,6875 px²). Esses casos ainda passam o gate relativo ao
+controle, mas são regressões frente ao melhor experimento anterior.
+
+Ablação independente da ponte de 192 px: devolver só a ponta direita ao
+branco restaura máximo 0,75, porém perde 4,125 px² de cobertura na ponte;
+devolver só a esquerda perde 4,3125 px² e ainda deixa máximo 0,7906.
+As pontas são praticamente simétricas no raster. Não existe evidência para
+escolher um lado por cor, tamanho ou posição; nenhuma regra assim foi
+integrada. A causa geométrica da diferença de ajuste Bézier ainda requer
+investigação própria.
+
+Nas **12 imagens reais**, a variante restrita mudou quatro renders comparados
+ao candidato anterior: cubo (4.064 pixels RGB), robô limpo e sua duplicata
+`small-regions-clean` (610 cada), e vaca (712). Os demais 8 foram exatos.
+Número de paths e cores permaneceu igual nesses quatro; comparação visual em
+tamanho inteiro do cubo/robô não mostrou defeito grosseiro, mas sem referência
+vetorial e inspeção ampliada isso **não prova ganho**. A mudança anterior das
+seams era de só 7 pixels de antialias na vaca; portanto a regra cromática
+expande bastante o raio de mudança nas imagens reais.
+
+Verificações: 54 controlados com gate completo; 12 reais; 116/116 testes Python;
+123 testes + 2 doctests Rust; build WASM offline; 66/66 SVGs brutos e RGBA
+exatos ao `contact-tip` com as flags novas desligadas; **36/36 SVGs de produção
+exatos** à baseline. Reconstrução offline do patch em
+`residual-source-verify-fixed`: 52/52 arquivos equivalentes após normalizar
+quebras de linha e newline final. O patch fica sobre a árvore ignorada de
+`outputs/`, sem mexer em `src/`, `main.py` ou dependências. Os relatórios
+principais estão em `residual-neutral-controlled-verified/report.json`,
+`residual-neutral-real/report.json`, `residual-neck-ablation/report.json` e
+`residual-production-verify/report.json` sob `outputs/backend-investigation`.
+
+**Decisão:** nem a regra de cor nem a ablação de uma ponta estão prontas para
+produção. Prosseguir no mecanismo do Bézier na junção círculo/ponte e ampliar
+contraexemplos da regra neutro/colorido antes de qualquer promoção. Sem commit
+nem push nesta rodada.
+
+## Continuação em 16/09 — de máscara limpa a SVG com coral nas seams
+
+Esta seção é posterior à seção “Junções por contato” registrada abaixo no
+arquivo e parte dos resultados `junction-tip-*` já concluídos; não
+repete a busca de parâmetro de cor nem altera o pipeline instalado. A sonda
+`tools/seam_path_audit.py` usou o **mesmo RGBA segmentado** do `contact-tip` e
+interrompeu a geometria nos estágios pixel, remoção de degraus, polígono,
+suavização e spline Bézier. O SVG final sem flags foi confirmado byte a byte
+igual ao `contact-tip` anterior nas seis seams. Uma verificação adicional com
+as opções desligadas confrontou todos os **66 casos** (54 controlados + 12
+reais): SVG bruto e RGBA idênticos em 66/66. Os SVGs de prefixo mostram as
+três camadas na ordem coral (fundo), branco com recorte e azul.
+
+| Seam fase 0,5, coral na ROI inferior (px²) | 96 | 192 | 384 |
+| --- | ---: | ---: | ---: |
+| Máscara segmentada / contorno pixel | 0 / 0 | 0 / 0 | 0 / 0 |
+| Após `remove_staircase` | 5,125 | 10,25 | 20,5 |
+| Após `limit_penalties` / suavização | 5,125 | 10,25 | 20,5 |
+| Spline final | 5,0625 | 10,0625 | 20,125 |
+
+Nas três seams fase zero todos os estágios têm coral zero nessa ROI. **Primeira
+operação causal:** `PathSimplify::remove_staircase`, antes da simplificação por
+penalidade e da curva. Na seam de 96px, por exemplo, o recorte branco desce
+um pixel entre duas retas horizontais longas; o estágio pixel mantém as duas
+quinas, mas `remove_staircase` liga seus extremos com uma diagonal. O contorno
+azul é gerado separadamente e não cobre toda a área que essa diagonal expõe.
+O coral já existente como camada de fundo reaparece por ordem/sobreposição,
+não por nova classificação de cor ou perda de cobertura na máscara. O
+`fill-rule` implícito (`nonzero`) não explica a diferença: pixel e polígono usam
+o mesmo recorte/ordem, mudando apenas o contorno.
+
+Há **um segundo mecanismo** no canto superior. Nos 96/192/384px fase 0,5 o
+polígono e o path suavizado ainda rendem um componente coral; só a etapa de
+ajuste Bézier cria uma ilhota separada (em 192px: dois pixels no render 4×,
+posição diagnóstica x=84, y=83–84). O ponto `(-1,1)` relativo ao azul existe
+no path suavizado, mas o ajuste de curva passa por ele sem transformá-lo em
+âncora; o azul cobre menos a borda antialias do recorte branco. Os SVGs
+`*-prefix-1/2/3.svg` e os RGBs por prefixo confirmam a exposição progressiva
+do coral. Posição e IDs são apenas evidência, nunca condições da regra.
+
+### Regras experimentais e gate integral
+
+O patch isolado `visioncortex-0.8.10-seam-contours.patch` adiciona modos de
+diagnóstico por ambiente. `hole-run-relative` preserva um degrau de 1px entre
+retas paralelas de mesmo sentido **somente em recortes**, quando ambas as retas
+têm pelo menos 1/4 da dimensão menor do contorno (mínimo 2px). A regra não
+usa cor, ID nem coordenada de fixture. `curve-anchor` ancora quinas inteiras
+com diagonal de 1px e mudança de direção mensurável no ajuste Bézier. São
+duas intervenções separadas, e a fração 1/4 e o limiar de ângulo ainda são
+hipóteses experimentais, não parâmetros aprovados.
+
+| Variante sobre `contact-tip` | Falhas no gate de 54 | Resultado relevante |
+| --- | ---: | --- |
+| Preservar todas as quinas com um lado longo | 38 | Corrige coral, destrói detalhes/curvas; rejeitada. |
+| Preservar degrau entre retas em recortes | 7 | Corrige faixa inferior, mas introduz falhas em arcos; rejeitada. |
+| Mesmo degrau com comprimento proporcional | 6 | Sem novas falhas em relação a `contact-tip`; ilhota Bézier permanece. |
+| Comprimento proporcional + âncora de curva | **3** | Três seams passam; ainda não passa gate total. |
+
+O candidato combinado zerou a ROI inferior (5,0625/10,0625/20,125→0px²) e
+restaurou 1 componente coral renderizado nas três seams, como a referência.
+As máscaras segmentadas são idênticas ao `contact-tip` em **54/54** casos. O
+SVG final mudou em apenas quatro: três seams e `curved-stroke-192-phase0`;
+neste último, acrescentou um segmento e 0,0625px² de diferença total, sem
+piorar cobertura local, topologia ou máximo de silhueta. Pontas, diagonais,
+junções, coberturas e detalhes passaram nos critérios já existentes.
+
+Restam **três reprovações**, com SVG do candidato byte a byte igual ao
+`contact-tip` nesses próprios casos: `arcs-192-phase0` e
+`thin-neck-192-phase0.5` (máximo da silhueta pior que controle), e
+`curved-stroke-384-phase0` (cobertura local pior). São perdas da partição
+anterior, não da reconstrução das seams. Não misturar esses mecanismos nem
+relaxar o gate só porque 6→3.
+
+Nas **12 imagens reais**, máscaras 12/12 idênticas; render 11/12 idêntico ao
+`contact-tip`. Na vaca, sete pixels de antialias em uma linha (x=840–846,
+y=691) mudaram de tom; não há ground truth vetorial para declarar ganho. A
+variante menos restrita causou serrilhado visível no robô, motivo para
+descartá-la. Os **36 SVGs de produção** foram refeitos e permaneceram
+idênticos à baseline. Suíte Python: **116/116** com integrações Node/WASI;
+visioncortex Rust: **123 unitários + 2 doctests**; build WASM offline passou.
+Fonte reconstruída offline com o novo patch: **52/52 arquivos iguais** após
+normalizar finais de linha. WASM auditado SHA256
+`0e146eb503323e159d137d3192c52bcf258f9a2bb2be6bddd31c7e0817e3d54c`.
+
+Relatórios em `outputs/backend-investigation/seam-path-{substage,guard1,
+guard2,guard3,smooth-stage,curve-anchor}/report.json`,
+`seam-contour-{guard1,hole-run,relative,combined}-controlled/report.json`,
+`seam-contour-{hole-run,relative,combined}-real/report.json` e
+`seam-production-verify/report.json` e
+`seam-contour-disabled-verify/report.json`; a árvore reconstruída está em
+`seam-source-verify`. O relatório `seam-path-stage-fixed` também preserva a
+primeira comparação pixel/polígono/spline.
+
+**Decisão:** a causa da franja das seams está localizada e a correção
+combinada funciona nelas, mas o candidato geral ainda **não está pronto para
+produção**. O próximo incremento deve tratar separadamente as três perdas
+remanescentes de partição e ampliar contraexemplos de contornos compartilhados
+antes de propor promoção. Nenhum arquivo em `src/`, `main.py` ou dependências
+foi modificado; sem commit ou push.
+
+## 2026-09-16 — Junções por contato e perda de uma ponta curva
+
+Atualização mais recente colocada antes do detalhamento histórico de 10/09,
+para facilitar a retomada; a seção antiga abaixo permanece como checkpoint.
+
+### Ablação da junção que estava pendente
+
+A execução interrompida em 14/09 já havia gerado `junction-ablation`,
+`junction-contact-ablation`, `junction-{geometry,counterexamples,stress,regressions}`
+e o patch experimental `visioncortex-0.8.10-junction.patch`. A auditoria final
+foi completada em `junction-final-audit-20260914.json`: 54 controles nativos,
+comparadores anteriores exatos, cobertura completa e 36 SVGs de produção
+idênticos. Os 100 testes então existentes passaram com as integrações WASI.
+
+Na junção de 192px/fase 0,5, os merges 500→739, 272→501 e o estado posterior
+739→501 não são efeitos independentes: retirar um veto pode fazer outro deixar
+de ocorrer. As combinações solicitadas em `junction-ablation` devem ser lidas
+pelas intervenções **efetivamente registradas**, não apenas pelo nome da linha.
+O pin diagnóstico em 501 muda uma atribuição, mas também dispensa o veto axial
+integral dessa origem; sozinho não prova que o pixel explica toda a diagonal.
+
+O candidato `anchor` fixa somente contatos diretamente expostos; `contact-run`
+fixa cada componente 4-conectada da máscara de testemunhas axiais ao seu único
+destino exposto. Um componente pode conter pontos sem contato direto: na junção
+501, um ponto expõe 424 e o segundo é propagado. Com `contact-run`, a área
+descoberta da ROI diagonal voltou a 0,125px² nos tamanhos 96/192/384 (igual ao
+controle), enquanto `union` perde 17/33,75/67,25px². `anchor` não recuperou a
+diagonal. A cobertura raster e a ligação de cada divisão ao destino foram
+preservadas. Nenhum ID de fixture é condição desses candidatos.
+
+### A nova perda foi isolada
+
+`contact-run` introduziu perda no traço curvo de 192px/fase 0,5: elipse
+descoberta 68,25→85,1875px²; curva aberta 23→23,25px²; máximo da silhueta
+1,457738→1,5px. O XOR global até melhora (582,25→526,625px²), provando que
+essa medida sozinha não protege detalhes. `anchor` é pior nesse caso:
+94,6875px² descobertos na elipse e máximo 21,478188px.
+
+A máscara de `contact-run` protegeu 37 dos 54 pixels da origem diagnóstica 262;
+só um deles tinha o destino 323 diretamente exposto. A divisão resultante
+mandou 53 pixels a 323 e o pixel 5883 ao fundo 2. Esse pixel toca o apoio fino
+552, excluído da lista de destinos sólidos. O veto integral da origem 262 devolve
+SVG e RGBA exatamente a `union`; vetar apenas a operação posterior 552 deixa o
+resultado de `contact-run`. Assim, a primeira decisão causal está em 262. O
+tamanho da máscara, por si só, **não** foi provado como causa: proteger só uma
+âncora produz perda ainda maior.
+
+Para separar o destino do pixel da cascata, o patch diagnóstico
+`visioncortex-0.8.10-contact-loss.patch` permite reatribuir **um** pixel depois
+da proteção, somente com contexto explícito. A verificação de cobertura e
+ligação continua ativa. Em 5883: manter fundo 2 não muda nada; enviar a 552
+recupera cobertura local, mas mantém máximo 1,5px e piora o XOR global para
+586,75px²; enviar ao componente protegido 323 recupera os 68,25/23px² locais
+e o máximo 1,457738px. Na junção 501, devolver o segundo ponto de contato ao
+fundo reproduz a perda da diagonal. Isso confirma a importância da **ligação
+na ponta** em ambos os casos, sem estabelecer ainda uma regra universal.
+
+### Variante espacial mínima e gate completo
+
+`visioncortex-0.8.10-contact-tip.patch` acrescenta `local-guard-contact-tip`
+apenas à sonda. Parte de `contact-run` e reassocia ao único destino protegido
+adjacente uma parte residual com **exatamente um pixel**. Não usa IDs fixos,
+tolerância de cor, raio novo ou ajuste de spline. Nos 54 casos controlados a regra
+atuou uma única vez, em 5883→323; nas 12 imagens reais, seus SVGs experimentais
+ficaram byte a byte iguais aos de `contact-run`. A condição é uma hipótese
+geométrica estreita, não uma decisão aprovada para produção.
+
+| Modo | Reprovações no mesmo gate de 54 casos | Junção tripla fase 0,5 | Curva 192/fase 0,5 |
+| --- | ---: | --- | --- |
+| `union` | 9 | diagonal perdida | preservada |
+| `anchor` | 12 | diagonal perdida | piora acentuada |
+| `contact-run` | 7 | diagonal recuperada | nova perda |
+| `contact-tip` | 6 | diagonal recuperada | cobertura e máximo recuperados |
+
+As **seis reprovações restantes** de `contact-tip` são `arcs-192-phase0`
+(silhueta), as três seams fase 0,5 (topologia renderizada e coral residual no
+SVG), `thin-neck-192-phase0.5` (silhueta) e `curved-stroke-384-phase0`
+(cobertura local). Na seam fase 0,5 ainda há 5,0625/10,0625/20,125px² de
+coral externo no SVG, embora a segmentação esteja limpa. Não relaxar esse gate
+nem chamar a variante de solução final.
+
+Relatórios: `junction-loss-final/report.json` documenta ablações por operação e
+por pixel; `junction-tip-{geometry,counterexamples,stress,regressions}/report.json`
+contém a bateria completa; `junction-tip-final-audit-20260916.json` confirma
+comparadores anteriores, cobertura, vaca e produção. O fonte foi reconstruído
+offline em `junction-tip-source-check`: 52/52 arquivos iguais aos compilados
+após normalizar LF/CRLF. Binário WASI SHA256
+`e1dabfb23c2dacc7c9dee7d46fa0508e9f774cb4e246efa7df7a048dcefd958f`.
+Os 36 SVGs de produção permanecem idênticos. Os testes finais devem ser lidos
+junto do gate vermelho: **116 testes passaram**, com todas as integrações
+Rust/Node habilitadas. Testes verdes não aprovam o backend.
+
+Próximo incremento: investigar a franja **no SVG** e a topologia das seams já
+segmentadas sem coral, delimitando contorno compartilhado/âncoras após provar
+que a partição não piora pontas e curvas. `arcs`, `thin-neck` e o contorno de
+384px continuam controles obrigatórios. Não integrar os patches no pipeline.
+
 ## 2026-09-10 — Ablação dos vetos e geometria do apoio
 
 ### Conclusão desta continuação

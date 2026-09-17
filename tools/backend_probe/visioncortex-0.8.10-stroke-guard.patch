@@ -1,0 +1,54 @@
+--- a/src/color_clusters/builder.rs
++++ b/src/color_clusters/builder.rs
+@@ -599,7 +599,7 @@ impl BuilderImpl {
+         use std::collections::{BinaryHeap, BTreeMap};
+         let source = self.get_cluster(index);
+         let min_area: usize = std::env::var("CHROMAPATH_MIN_AREA").ok()?.parse().ok()?;
+-        if min_area == 0 || (mode == "local-long" && source.area() <= min_area) { return None; }
++        if min_area == 0 || ((mode == "local-long" || mode.starts_with("local-guard-")) && source.area() <= min_area) { return None; }
+         if source.area() < 2 || source.depth != 0 || !source.holes.is_empty()
+             || source.sum != source.residue_sum || source.sum.counter as usize != source.area()
+             || source.perimeter_internal(self) as usize != source.area()
+@@ -641,6 +641,42 @@ impl BuilderImpl {
+             }
+         }
+         if assigned.len() != source.area() { return None; }
++        // A thin stroke can have the same surrounding region on opposite sides.
++        // Veto only this experimental partition, falling back to the unchanged
++        // whole merge; do not retain a new layer or exempt arbitrary speckles.
++        if mode.starts_with("local-guard-") {
++            let reach = if mode == "local-guard-adjacent" { 1 } else { 2 };
++            let directions = if mode == "local-guard-diagonal" {
++                vec![(1,0), (0,1), (1,1), (1,-1)]
++            } else { vec![(1,0), (0,1)] };
++            for &p in &source.indices {
++                for &(dx,dy) in &directions {
++                    let outside = |sign: i32| {
++                        for step in 1..=reach {
++                            let x = (p % self.width) as i32 + sign * step * dx;
++                            let y = (p / self.width) as i32 + sign * step * dy;
++                            if x < 0 || y < 0 || x >= self.width as i32 || y >= self.height as i32 { return None; }
++                            let id = self.cluster_indices[(y as u32 * self.width + x as u32) as usize];
++                            if id != index { return Some(id); }
++                        }
++                        None
++                    };
++                    if let (Some(a), Some(b)) = (outside(-1), outside(1)) {
++                        let same_region = a == b;
++                        let same_color_barrier = mode == "local-guard-barrier" && a.0 != 0 && b.0 != 0
++                            && self.get_cluster(a).color() == self.get_cluster(b).color();
++                        if (same_region || same_color_barrier) && a.0 != 0
++                            && candidates.iter().any(|c| c.index == a)
++                            && candidates.iter().any(|c| c.index == b) {
++                            if std::env::var_os("CHROMAPATH_PROBE_LOG").is_some() {
++                                eprintln!("{{\"event\":\"local_veto\",\"from\":{},\"area\":{},\"pixel\":{},\"surrounding\":{},\"other_side\":{},\"distinct_same_color\":{},\"dx\":{},\"dy\":{},\"reach\":{}}}", index.0, source.area(), p, a.0, b.0, a != b, dx, dy, reach);
++                            }
++                            return None;
++                        }
++                    }
++                }
++            }
++        }
+         let mut attached = std::collections::HashSet::new();
+         let mut flood = std::collections::VecDeque::new();
+         for &p in &source.indices {

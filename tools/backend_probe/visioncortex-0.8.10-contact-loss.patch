@@ -1,0 +1,26 @@
+--- a/src/color_clusters/builder.rs
++++ b/src/color_clusters/builder.rs
+@@ -817,6 +817,23 @@ impl BuilderImpl {
+                 eprintln!("{{\"event\":\"local_contact\",\"from\":{},\"mode\":\"{}\",\"protected_count\":{},\"points_complete\":{},\"points\":[{}],\"witnesses_complete\":{},\"witnesses\":[{}]}}",index.0,mode,protected.len(),protected.len()<=4096,points,contacts.len()<=4096,witnesses);
+             }
+         }
++        // Diagnostic only: change one final proposal assignment, after the
++        // contact policy. Original neighbour IDs can include thin supports.
++        // The existing complete-coverage and attachment validation still runs.
++        if mode == "local-guard-contact" && std::env::var_os("CHROMAPATH_CONTEXT").is_some() {
++            let spec: Vec<u32> = std::env::var("CHROMAPATH_REASSIGN_CONTACT").unwrap_or_default()
++                .split(',').filter_map(|s| s.parse().ok()).collect();
++            if spec.len() == 3 && spec[0] == index.0 {
++                let (p, target) = (spec[1], spec[2]);
++                assert!(assigned.contains_key(&p) && target != 0
++                    && infos.iter().any(|info| info.index.0 == target));
++                // Unlike the earlier pin, this does not bypass any other veto.
++                self.trace_local_context(index, infos, Some(&assigned), "contact_before", false);
++                let previous = assigned.insert(p, target).unwrap();
++                eprintln!("{{\"event\":\"contact_reassignment\",\"source\":{},\"pixel\":{},\"target\":{},\"previous\":{}}}", index.0, p, target, previous);
++                self.trace_local_context(index, infos, Some(&assigned), "contact_after", false);
++            }
++        }
+         let mut attached = std::collections::HashSet::new();
+         let mut flood = std::collections::VecDeque::new();
+         for &p in &source.indices {

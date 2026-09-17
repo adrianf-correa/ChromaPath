@@ -1,0 +1,101 @@
+--- a/src/color_clusters/builder.rs
++++ b/src/color_clusters/builder.rs
+@@ -620,7 +620,8 @@ impl BuilderImpl {
+             other.area() >= source.area() && (other.perimeter_internal(self) as usize) < other.area()
+         }).collect();
+         if candidates.len() < 2 { return None; }
+-        let partial = mode == "local-guard-anchor" || mode == "local-guard-contact" || mode == "local-guard-contact-tip";
++        let partial = mode == "local-guard-anchor" || mode == "local-guard-contact" || mode == "local-guard-contact-tip"
++            || mode == "local-guard-contact-tip-color";
+         let ribbon = mode == "local-guard-ribbon" || mode == "local-guard-ribbon2"
+             || mode == "local-guard-support" || mode == "local-guard-union" || partial;
+         let protects_chain = mode == "local-guard-chain" || mode == "local-guard-open";
+@@ -647,7 +648,7 @@ impl BuilderImpl {
+         // requirement. No IDs, color tolerances, new radius or spline change.
+         let compatible = !narrow_support || match mode {
+             "local-guard-support" => self.local_support_elongated(index, infos[0].index, false),
+-            "local-guard-union" | "local-guard-anchor" | "local-guard-contact" | "local-guard-contact-tip" => self.local_support_elongated(index, infos[0].index, true),
++            "local-guard-union" | "local-guard-anchor" | "local-guard-contact" | "local-guard-contact-tip" | "local-guard-contact-tip-color" => self.local_support_elongated(index, infos[0].index, true),
+             _ => true,
+         };
+         let reason = if protects_chain && nearest.area() >= source.area()
+@@ -820,7 +821,7 @@ impl BuilderImpl {
+         // A singleton left beside the protected contact run can cut the tip of
+         // a thin continuation. Compare this local attachment hypothesis without
+         // changing the original anchor/contact candidates or any global merge.
+-        if mode == "local-guard-contact-tip" && !protected.is_empty() {
++        if (mode == "local-guard-contact-tip" || mode == "local-guard-contact-tip-color") && !protected.is_empty() {
+             let mut counts = BTreeMap::<u32,usize>::new();
+             for &target in assigned.values() {*counts.entry(target).or_default() += 1;}
+             let mut changed = Vec::new();
+@@ -840,10 +841,50 @@ impl BuilderImpl {
+                 }
+             }
+         }
++        // Isolated hypothesis: correct only locally implausible ownership, using
++        // the input pixel rather than the average of an antialiased source strip.
++        // Consider only destinations already present in this partition. The
++        // attachment/coverage check below remains authoritative.
++        if mode == "local-guard-contact-tip-color" {
++            let ratio: f64 = std::env::var("CHROMAPATH_COLOR_RATIO").ok()
++                .and_then(|value| value.parse().ok()).unwrap_or(2.0);
++            let targets: std::collections::BTreeSet<u32> = assigned.values().copied().collect();
++            let neutral = |color: Color| -> bool {
++                let high = color.r.max(color.g).max(color.b);
++                let low = color.r.min(color.g).min(color.b);
++                high - low <= 8
++            };
++            let neutral_pair = targets.len() == 2 && targets.iter().copied()
++                .filter(|&target| neutral(self.get_cluster(ClusterIndex(target)).color())).count() == 1;
++            let distance = |pixel: Color, target: Color| -> f64 {
++                let dr = pixel.r as f64 - target.r as f64;
++                let dg = pixel.g as f64 - target.g as f64;
++                let db = pixel.b as f64 - target.b as f64;
++                dr*dr + dg*dg + db*db
++            };
++            for &p in &source.indices {
++                if !neutral_pair { break; }
++                if protected.contains_key(&p) { continue; }
++                let pixel = self.get_pixel(p).unwrap();
++                let current = assigned[&p];
++                let current_distance = distance(pixel, self.get_cluster(ClusterIndex(current)).color());
++                let better = targets.iter().copied()
++                    .map(|target| (target, distance(pixel, self.get_cluster(ClusterIndex(target)).color())))
++                    .min_by(|a,b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0))).unwrap();
++                if better.0 != current && current_distance > ratio * better.1 {
++                    assigned.insert(p, better.0);
++                    if std::env::var_os("CHROMAPATH_PROBE_LOG").is_some() {
++                        eprintln!("{{\"event\":\"color_reassignment\",\"source\":{},\"pixel\":{},\"previous\":{},\"target\":{},\"before_sq\":{},\"after_sq\":{}}}",
++                            index.0,p,current,better.0,current_distance,better.1);
++                    }
++                }
++            }
++        }
+         // Diagnostic only: change one final proposal assignment, after the
+         // contact policy. Original neighbour IDs can include thin supports.
+         // The existing complete-coverage and attachment validation still runs.
+-        if mode == "local-guard-contact" && std::env::var_os("CHROMAPATH_CONTEXT").is_some() {
++        if (mode == "local-guard-contact" || mode == "local-guard-contact-tip"
++            || mode == "local-guard-contact-tip-color") && std::env::var_os("CHROMAPATH_CONTEXT").is_some() {
+             let spec: Vec<u32> = std::env::var("CHROMAPATH_REASSIGN_CONTACT").unwrap_or_default()
+                 .split(',').filter_map(|s| s.parse().ok()).collect();
+             if spec.len() == 3 && spec[0] == index.0 {
+@@ -943,9 +984,16 @@ impl BuilderImpl {
+     // Read-only, bounded snapshots around a watched pixel. Never used to decide a merge.
+     fn trace_local_context(&self, index: ClusterIndex, infos: &[NeighbourInfo], owners: Option<&HashMap<u32,u32>>, stage: &str, deepen: bool) {
+         if std::env::var_os("CHROMAPATH_CONTEXT").is_none() { return; }
+-        let watch: u32 = std::env::var("CHROMAPATH_WATCH").unwrap_or_default().parse().unwrap_or(u32::MAX);
+         let source = self.get_cluster(index);
+-        if !source.indices.contains(&watch) { return; }
++        let requested_watch: u32 = std::env::var("CHROMAPATH_WATCH").unwrap_or_default().parse().unwrap_or(u32::MAX);
++        let traced_source = std::env::var("CHROMAPATH_TRACE_SOURCE").ok().and_then(|s|s.parse::<u32>().ok());
++        let watch = if source.indices.contains(&requested_watch) {
++            requested_watch
++        } else if traced_source == Some(index.0) {
++            *source.indices.iter().next().unwrap_or(&requested_watch)
++        } else {
++            return;
++        };
+         let x = (watch % self.width) as i32;
+         let y = (watch / self.width) as i32;
+         let mut ids = std::collections::BTreeSet::new();

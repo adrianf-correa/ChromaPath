@@ -23,8 +23,28 @@ SCENES = {
 }
 
 
+GUARD_SCENES = {
+    "inclined-neck": {
+        "body": '<g transform="rotate(30 96 70)">'
+                '<path stroke="#143d69" stroke-width="2" d="M45 70 H147"/>'
+                '<circle cx="45" cy="70" r="27" fill="#143d69"/>'
+                '<circle cx="147" cy="70" r="27" fill="#143d69"/></g>'
+                '<path fill="#ef6548" d="M96 130 L145 176 H47 Z"/>',
+        "regions": {"neck": (76, 54, 116, 86)},
+    },
+    "curved-stroke": {
+        "body": '<ellipse cx="96" cy="70" rx="64" ry="44" fill="none" '
+                'stroke="#143d69" stroke-width="1.5"/>'
+                '<path d="M32 138 Q96 105 160 138" fill="none" '
+                'stroke="#143d69" stroke-width="1.5"/>'
+                '<rect x="64" y="157" width="64" height="18" fill="#ef6548"/>',
+        "regions": {"ellipse": (28, 22, 164, 118), "open_curve": (28, 119, 164, 143)},
+    },
+}
+
+
 def reference_svg(scene, size, phase):
     offset = phase * 192 / size
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 192 192">'
             '<rect width="192" height="192" fill="white"/>'
-            f'<g transform="translate({offset} {offset})">{SCENES[scene]["body"]}</g></svg>')
+            f'<g transform="translate({offset} {offset})">{(SCENES | GUARD_SCENES)[scene]["body"]}</g></svg>')

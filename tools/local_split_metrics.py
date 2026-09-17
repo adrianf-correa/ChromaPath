@@ -19,10 +19,11 @@ def audit_split_events(path):
     import json
     events = [json.loads(line) for line in path.read_text().splitlines()]
     splits = [e for e in events if e["event"] == "local_split"]
+    vetoes = [e for e in events if e["event"] == "local_veto"]
     for e in splits:
         assert e["coverage"] and e["attached"]
         assert sum(n for _, n in e["destinations"]) == e["area"]
-    return dict(operations=len(splits), multiple_destinations=sum(len(e["destinations"]) > 1 for e in splits),
+    return dict(operations=len(splits), vetoes=len(vetoes), multiple_destinations=sum(len(e["destinations"]) > 1 for e in splits),
                 reassigned_pixels=sum(e["area"] for e in splits), coverage_and_attachment_verified=True)
 
 

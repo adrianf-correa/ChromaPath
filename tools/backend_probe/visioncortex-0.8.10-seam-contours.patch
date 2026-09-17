@@ -1,0 +1,116 @@
+--- a/src/path/simplify.rs
++++ b/src/path/simplify.rs
+@@ -37,6 +37,27 @@ impl PathSimplify {
+         let segment_length = |i: usize, j: usize| -> i32 {
+             (path[i].x - path[j].x).abs() + (path[i].y - path[j].y).abs()
+         };
++        let min_x = path.iter().map(|p| p.x).min().unwrap_or(0);
++        let max_x = path.iter().map(|p| p.x).max().unwrap_or(0);
++        let min_y = path.iter().map(|p| p.y).min().unwrap_or(0);
++        let max_y = path.iter().map(|p| p.y).max().unwrap_or(0);
++        let relative_run = ((max_x - min_x).min(max_y - min_y) / 4).max(2);
++        let long_parallel_step = |start: usize, min_run: i32| -> bool {
++            let before = if start > 0 { start - 1 } else { len - 1 };
++            let end = (start + 1) % len;
++            let after = (end + 1) % len;
++            if segment_length(start, end) != 1 ||
++                segment_length(before, start) < min_run ||
++                segment_length(end, after) < min_run {
++                return false;
++            }
++            let left = (path[start].x - path[before].x, path[start].y - path[before].y);
++            let step = (path[end].x - path[start].x, path[end].y - path[start].y);
++            let right = (path[after].x - path[end].x, path[after].y - path[end].y);
++            left.0 * right.1 == left.1 * right.0 &&
++                left.0 * right.0 + left.1 * right.1 > 0 &&
++                left.0 * step.0 + left.1 * step.1 == 0
++        };
+ 
+         let mut result = PathI32::new();
+         if len == 0 {
+@@ -49,7 +70,15 @@ impl PathSimplify {
+                 true
+             } else if segment_length(i, h) == 1 || segment_length(i, j) == 1 {
+                 let area = signed_area(path[h], path[i], path[j]);
+-                area != 0 && (area > 0) == clockwise
++                (match std::env::var("CHROMAPATH_CONTOUR_GUARD").as_deref() {
++                    Ok("broad") => segment_length(i, h) > 1 || segment_length(i, j) > 1,
++                    Ok("run") => long_parallel_step(h, 2) || long_parallel_step(i, 2),
++                    Ok("hole-run") => !clockwise && (long_parallel_step(h, 2) || long_parallel_step(i, 2)),
++                    Ok("hole-run-relative") => !clockwise &&
++                        (long_parallel_step(h, relative_run) || long_parallel_step(i, relative_run)),
++                    _ => false,
++                })
++                    || (area != 0 && (area > 0) == clockwise)
+             } else {
+                 true
+             };
+--- a/src/path/paths.rs
++++ b/src/path/paths.rs
+@@ -303,7 +303,11 @@ impl PathI32 {
+         match mode {
+             PathSimplifyMode::Polygon => {
+                 let path = Self::image_to_path_baseline(image, clockwise);
+-                path.simplify(clockwise)
++                if std::env::var("CHROMAPATH_TRACE_MODE").as_deref() == Ok("staircase") {
++                    PathSimplify::remove_staircase(&path, clockwise)
++                } else {
++                    path.simplify(clockwise)
++                }
+             },
+             // Otherwise
+             PathSimplifyMode::None | PathSimplifyMode::Spline => {
+--- a/src/clusters.rs
++++ b/src/clusters.rs
+@@ -98,6 +98,15 @@ impl Cluster {
+                 group
+             },
+             PathSimplifyMode::Spline => {
++                if std::env::var("CHROMAPATH_TRACE_MODE").as_deref() == Ok("smooth") {
++                    let mut group = CompoundPath::new();
++                    for mut path in Self::image_to_paths(image, PathSimplifyMode::Polygon) {
++                        path.offset(offset);
++                        group.add_path_f64(path.smooth(
++                            corner_threshold, Self::OUTSET_RATIO, segment_length, max_iterations));
++                    }
++                    return group;
++                }
+                 let splines = Self::image_to_splines(image, corner_threshold, segment_length, max_iterations, splice_threshold);
+                 let mut group = CompoundPath::new();
+                 for mut spline in splines.into_iter() {
+--- a/src/path/spline.rs
++++ b/src/path/spline.rs
+@@ -81,7 +81,32 @@ impl Spline {
+     /// Splice threshold is specified in radians.
+     pub fn from_path_f64(path: &PathF64, splice_threshold: f64) -> Self {
+         // First locate all the splice points
+-        let splice_points = SubdivideSmooth::find_splice_points(&path, splice_threshold);
++        let mut splice_points = SubdivideSmooth::find_splice_points(&path, splice_threshold);
++        if std::env::var_os("CHROMAPATH_CURVE_ANCHOR").is_some() {
++            let points = &path.path[..path.len()-1];
++            let n = points.len();
++            for i in 0..n {
++                let prev = points[(i + n - 1) % n];
++                let here = points[i];
++                let next = points[(i + 1) % n];
++                let dx = next.x - here.x;
++                let dy = next.y - here.y;
++                let integer_corner = [here.x, here.y, next.x, next.y]
++                    .iter().all(|v| (v - v.round()).abs() < 1e-6);
++                if !integer_corner || (dx.abs() - 1.0).abs() > 1e-6 ||
++                    (dy.abs() - 1.0).abs() > 1e-6 {
++                    continue;
++                }
++                let ax = here.x - prev.x;
++                let ay = here.y - prev.y;
++                let length = (ax * ax + ay * ay).sqrt();
++                if length >= 2.0 &&
++                    (ax * dx + ay * dy) / (length * 2.0_f64.sqrt()) <=
++                    (splice_threshold * 0.75).cos() {
++                    splice_points[i] = true;
++                }
++            }
++        }
+         let path = &path.path[0..path.len()-1];
+         let len = path.len();
+         if len<=1 {

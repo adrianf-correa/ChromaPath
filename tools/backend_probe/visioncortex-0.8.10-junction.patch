@@ -1,0 +1,126 @@
+--- a/src/color_clusters/builder.rs
++++ b/src/color_clusters/builder.rs
+@@ -620,8 +620,9 @@ impl BuilderImpl {
+             other.area() >= source.area() && (other.perimeter_internal(self) as usize) < other.area()
+         }).collect();
+         if candidates.len() < 2 { return None; }
++        let partial = mode == "local-guard-anchor" || mode == "local-guard-contact";
+         let ribbon = mode == "local-guard-ribbon" || mode == "local-guard-ribbon2"
+-            || mode == "local-guard-support" || mode == "local-guard-union";
++            || mode == "local-guard-support" || mode == "local-guard-union" || partial;
+         let protects_chain = mode == "local-guard-chain" || mode == "local-guard-open";
+         let protects_ring = mode == "local-guard-ring" || mode == "local-guard-open" || ribbon;
+         let nearest = self.get_cluster(infos[0].index);
+@@ -646,7 +647,7 @@ impl BuilderImpl {
+         // requirement. No IDs, color tolerances, new radius or spline change.
+         let compatible = !narrow_support || match mode {
+             "local-guard-support" => self.local_support_elongated(index, infos[0].index, false),
+-            "local-guard-union" => self.local_support_elongated(index, infos[0].index, true),
++            "local-guard-union" | "local-guard-anchor" | "local-guard-contact" => self.local_support_elongated(index, infos[0].index, true),
+             _ => true,
+         };
+         let reason = if protects_chain && nearest.area() >= source.area()
+@@ -715,11 +716,27 @@ impl BuilderImpl {
+             }
+         }
+         if assigned.len() != source.area() { return None; }
++        // Single contact ablation only: keep all pixels and attachment checks,
++        // but replace the whole axial veto by one directly attached contact.
++        let diagnostic_pin = if std::env::var_os("CHROMAPATH_CONTEXT").is_some()
++            && (mode == "local-guard-support" || mode == "local-guard-union") {
++            let spec: Vec<u32> = std::env::var("CHROMAPATH_PIN_CONTACT").unwrap_or_default()
++                .split(',').filter_map(|s|s.parse().ok()).collect();
++            if spec.len()==3 && spec[0]==index.0 {
++                let (p,target)=(spec[1],spec[2]);
++                assert!(assigned.contains_key(&p) && candidates.iter().any(|c|c.index.0==target));
++                assert!(adjacent(p).into_iter().flatten().any(|q|self.cluster_indices[q as usize].0==target));
++                let previous=assigned.insert(p,target).unwrap();
++                eprintln!("{{\"event\":\"contact_intervention\",\"source\":{},\"pixel\":{},\"target\":{},\"previous\":{}}}",index.0,p,target,previous);
++                true
++            } else {false}
++        } else {false};
+         self.trace_local_context(index, infos, Some(&assigned), "proposal", false);
+         // A thin stroke can have the same surrounding region on opposite sides.
+         // Veto only this experimental partition, falling back to the unchanged
+         // whole merge; do not retain a new layer or exempt arbitrary speckles.
+-        if mode.starts_with("local-guard-") {
++        let mut contacts = BTreeMap::<u32,std::collections::BTreeSet<u32>>::new();
++        if mode.starts_with("local-guard-") && !diagnostic_pin {
+             let reach = if mode == "local-guard-adjacent" { 1 } else { 2 };
+             let directions = if mode == "local-guard-diagonal" {
+                 vec![(1,0), (0,1), (1,1), (1,-1)]
+@@ -743,6 +760,18 @@ impl BuilderImpl {
+                         if (same_region || same_color_barrier) && a.0 != 0
+                             && candidates.iter().any(|c| c.index == a)
+                             && candidates.iter().any(|c| c.index == b) {
++                            if partial {
++                                // Only existing axial witnesses, with the unchanged reach.
++                                // A directly touching solid on the other side can anchor
++                                // this contact instead of vetoing the complete source.
++                                let local: std::collections::BTreeSet<u32> = candidates.iter()
++                                    .filter(|c|c.index!=a && c.index!=b && adjacent(p).into_iter()
++                                        .flatten().any(|q|self.cluster_indices[q as usize]==c.index))
++                                    .map(|c|c.index.0).collect();
++                                contacts.entry(p).and_modify(|ids|*ids=ids.intersection(&local).copied().collect())
++                                    .or_insert(local);
++                                continue;
++                            }
+                             if std::env::var_os("CHROMAPATH_PROBE_LOG").is_some() {
+                                 eprintln!("{{\"event\":\"local_veto\",\"from\":{},\"area\":{},\"pixel\":{},\"surrounding\":{},\"other_side\":{},\"distinct_same_color\":{},\"dx\":{},\"dy\":{},\"reach\":{}}}", index.0, source.area(), p, a.0, b.0, a != b, dx, dy, reach);
+                             }
+@@ -752,6 +781,42 @@ impl BuilderImpl {
+                 }
+             }
+         }
++        if partial && !contacts.is_empty() {
++            let mut protected = BTreeMap::<u32,u32>::new();
++            if mode == "local-guard-anchor" {
++                for (&p,ids) in &contacts {
++                    if ids.len()>1 {return None;}
++                    if let Some(&id)=ids.iter().next() {protected.insert(p,id);}
++                }
++                if protected.is_empty() {return None;}
++            } else {
++                // Compare direct anchors with complete 4-connected contact runs.
++                // No radius expansion: flood only pixels already in the veto mask.
++                let mut unseen: std::collections::BTreeSet<u32> = contacts.keys().copied().collect();
++                while let Some(&seed)=unseen.iter().next() {
++                    unseen.remove(&seed);
++                    let mut stack=vec![seed];
++                    let mut component=Vec::new();
++                    let mut targets=std::collections::BTreeSet::new();
++                    while let Some(p)=stack.pop() {
++                        component.push(p);
++                        targets.extend(contacts[&p].iter().copied());
++                        for q in adjacent(p).into_iter().flatten() {
++                            if unseen.remove(&q) {stack.push(q);}
++                        }
++                    }
++                    if targets.len()!=1 {return None;}
++                    let target=*targets.iter().next().unwrap();
++                    for p in component {protected.insert(p,target);}
++                }
++            }
++            for (&p,&target) in &protected {assigned.insert(p,target);}
++            if std::env::var_os("CHROMAPATH_PROBE_LOG").is_some() {
++                let points=if protected.len()<=4096 {protected.iter().map(|(p,t)|format!("[{},{}]",p,t)).collect::<Vec<_>>().join(",")} else {String::new()};
++                let witnesses=if contacts.len()<=4096 {contacts.iter().map(|(p,ids)|format!("[{},[{}]]",p,ids.iter().map(|id|id.to_string()).collect::<Vec<_>>().join(","))).collect::<Vec<_>>().join(",")} else {String::new()};
++                eprintln!("{{\"event\":\"local_contact\",\"from\":{},\"mode\":\"{}\",\"protected_count\":{},\"points_complete\":{},\"points\":[{}],\"witnesses_complete\":{},\"witnesses\":[{}]}}",index.0,mode,protected.len(),protected.len()<=4096,points,contacts.len()<=4096,witnesses);
++            }
++        }
+         let mut attached = std::collections::HashSet::new();
+         let mut flood = std::collections::VecDeque::new();
+         for &p in &source.indices {
+@@ -764,6 +829,12 @@ impl BuilderImpl {
+                 if assigned.get(&q) == assigned.get(&p) && attached.insert(q) { flood.push_back(q); }
+             }
+         }
++        if partial && attached.len()!=source.area() {
++            if std::env::var_os("CHROMAPATH_PROBE_LOG").is_some() {
++                eprintln!("{{\"event\":\"contact_rejected\",\"from\":{},\"reason\":\"detached\"}}",index.0);
++            }
++            return None;
++        }
+         assert_eq!(attached.len(), source.area(), "partition detached from destination");
+         let mut parts = BTreeMap::<u32, Vec<u32>>::new();
+         // Retain raster/index order for deterministic sums and contour extraction.

@@ -40,9 +40,12 @@ fn main() {
         hollow_neighbours: 1, key_color: key, keying_action: KeyingAction::Discard,
     }, image).run();
     let view = clusters.view();
-    let path_mode = if env::var("CHROMAPATH_TRACE_MODE").as_deref() == Ok("pixel") {
-        PathSimplifyMode::None
-    } else { PathSimplifyMode::Spline };
+    let path_mode = match env::var("CHROMAPATH_TRACE_MODE").as_deref() {
+        Ok("pixel") => PathSimplifyMode::None,
+        Ok("staircase") | Ok("polygon") => PathSimplifyMode::Polygon,
+        Ok("smooth") => PathSimplifyMode::Spline,
+        _ => PathSimplifyMode::Spline,
+    };
     fs::write(&args[6], view.to_color_image().pixels).unwrap();
     let mut svg = format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- Generator: visioncortex VTracer 0.6.12 -->\n<svg version=\"1.1\" xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\">\n", width, height);
     for &index in view.clusters_output.iter().rev() {
