@@ -1,0 +1,100 @@
+--- a/src/path/spline.rs
++++ b/src/path/spline.rs
+@@ -157,7 +157,7 @@ impl Spline {
+                               splice_points: &mut [bool], variant: &str) {
+         let len=path.len();
+         if len < 3 || support.is_empty() { return; }
+-        if variant == "support-back" || variant == "support-join" || variant == "junction-back" {
++        if variant == "support-back" || variant == "support-join" || variant == "junction-back" || variant == "curvature-back" {
+             let original_cuts: Vec<_> = splice_points.iter().enumerate()
+                 .filter_map(|(i,c)| if *c {Some(i)} else {None}).collect();
+             let is_corner = |p: PointF64| support.iter().any(|(q,c)| *q == p && *c);
+@@ -176,7 +176,7 @@ impl Spline {
+                 if (end+len-start)%len != 2 || is_original(path[start]) || !is_corner(path[end]) {
+                     continue;
+                 }
+-                if variant == "junction-back" {
++                if variant == "junction-back" || variant == "curvature-back" {
+                     let next=(end+1)%len;
+                     // A bridge-side edge is bounded by two retained concave
+                     // corners. Its contact is not a generic convex detail.
+@@ -188,6 +188,11 @@ impl Spline {
+                 let fitted = SubdivideSmooth::fit_points_with_bezier_logged(&part, false);
+                 if (fitted[1]-fitted[2]).norm() > f64::EPSILON * 128.0 { continue; }
+                 let previous = original_cuts[(k+original_cuts.len()-1)%original_cuts.len()];
++                if variant == "curvature-back" {
++                    let arc=Self::get_circular_subpath(path,previous,start);
++                    let terminal_chord=(path[end]-path[start]).norm();
++                    if !Self::has_curvature_deficit(&arc, &fitted, terminal_chord) {continue;}
++                }
+                 let mut replacement = None;
+                 let mut i = (start+len-1)%len;
+                 while i != previous {
+@@ -206,6 +211,25 @@ impl Spline {
+         }
+     }
+ 
++    fn has_curvature_deficit(arc: &[PointF64], fitted: &[PointF64;4], terminal_chord: f64) -> bool {
++        if arc.len()<3 || terminal_chord <= f64::EPSILON { return false; }
++        let heading = |a: PointF64,b: PointF64| {
++            let cross=a.x*b.y-a.y*b.x;
++            let dot=a.x*b.x+a.y*b.y;
++            cross.atan2(dot)
++        };
++        let incoming=arc[1]-arc[0];
++        let outgoing=arc[arc.len()-1]-arc[arc.len()-2];
++        let upstream_turn=heading(incoming,outgoing);
++        let arc_length: f64=arc.windows(2).map(|p| (p[1]-p[0]).norm()).sum();
++        if arc_length <= f64::EPSILON { return false; }
++        let start_tangent=fitted[1]-fitted[0];
++        let end_tangent=fitted[3]-fitted[2];
++        let terminal_turn=heading(start_tangent,end_tangent);
++        upstream_turn*terminal_turn >= 0.0 &&
++            upstream_turn.abs()*terminal_chord/arc_length > terminal_turn.abs()
++    }
++
+     /// Converts spline to svg path. Panic if the length of spline is not valid (not 1+3n for some integer n)
+     pub fn to_svg_string(&self, close: bool, offset: &PointF64, precision: Option<u32>) -> String {
+ 
+@@ -324,6 +348,41 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn curvature_deficit_distinguishes_flat_terminal_from_sufficient_turn() {
++        let arc=[PointF64::new(1.,0.),PointF64::new(0.70710678118,0.70710678118),
++                 PointF64::new(0.,1.)];
++        let flat=[PointF64::new(0.,0.),PointF64::new(1.,0.),
++                  PointF64::new(9.,1.8),PointF64::new(10.,2.)];
++        let already_curved=[PointF64::new(0.,0.),PointF64::new(1.,0.),
++                            PointF64::new(9.,0.5),PointF64::new(10.,2.)];
++        let opposite=[PointF64::new(0.,0.),PointF64::new(1.,0.),
++                      PointF64::new(9.,2.2),PointF64::new(10.,2.)];
++        assert!(Spline::has_curvature_deficit(&arc,&flat,1.));
++        assert!(!Spline::has_curvature_deficit(&arc,&already_curved,1.));
++        assert!(!Spline::has_curvature_deficit(&arc,&opposite,1.));
++        assert!(!Spline::has_curvature_deficit(&arc,&flat,0.));
++    }
++
++    #[test]
++    fn curvature_deficit_is_translation_rotation_and_scale_independent() {
++        let arc=[PointF64::new(1.,0.),PointF64::new(0.70710678118,0.70710678118),
++                 PointF64::new(0.,1.)];
++        let fitted=[PointF64::new(0.,0.),PointF64::new(1.,0.),
++                    PointF64::new(9.,1.8),PointF64::new(10.,2.)];
++        for scale in [0.5,1.,2.] {
++            let transform=|p: PointF64| PointF64::new(173.-p.y*scale,91.+p.x*scale);
++            let rotated_arc: Vec<_>=arc.iter().copied().map(transform).collect();
++            let rotated_fit: Vec<_>=fitted.iter().copied().map(transform).collect();
++            let rotated_fit: [PointF64;4]=rotated_fit.try_into().unwrap();
++            assert!(Spline::has_curvature_deficit(&rotated_arc,&rotated_fit,scale));
++        }
++        let reversed_arc: Vec<_>=arc.iter().copied().rev().collect();
++        let reversed_fit: Vec<_>=fitted.iter().copied().rev().collect();
++        let reversed_fit: [PointF64;4]=reversed_fit.try_into().unwrap();
++        assert!(Spline::has_curvature_deficit(&reversed_arc,&reversed_fit,1.));
++    }
++
+     #[test]
+     fn test_spline_to_svg() {
+         let spline = Spline {

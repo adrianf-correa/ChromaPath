@@ -10,7 +10,8 @@ def probe(node, wasm, rgba, size, speckle, output, patch="", watch=None, trace_m
           contour_guard=False,
           curve_anchor=False,
           skip_source=None, bypass_veto_sources=(), pin_contact=None, reassign_contact=None,
-          trace_source=None, color_ratio=None, fit_trace=False, fit_variant=None):
+          trace_source=None, color_ratio=None, fit_trace=False, fit_variant=None,
+          fit_representation=None, splice_mode=None):
     def wasi_path(path):
         # Node reads the wasm on the host; file arguments belong to the single
         # WASI preopen. Also accept absolute paths inside this repository.
@@ -24,9 +25,20 @@ def probe(node, wasm, rgba, size, speckle, output, patch="", watch=None, trace_m
             raise ValueError("Fit tracing requires a log destination (watch)")
         env["CHROMAPATH_FIT_TRACE"] = "1"
     if fit_variant is not None:
-        if fit_variant not in ("support-back", "support-join", "junction-back"):
+        if fit_variant not in ("support-back", "support-join", "junction-back", "curvature-back"):
             raise ValueError("Unknown isolated fit candidate")
         env["CHROMAPATH_FIT_VARIANT"] = fit_variant
+    if fit_representation is not None:
+        directions = ("forward", "reverse")
+        positions = ("zero", "one", "quarter", "half", "last")
+        fields = fit_representation.split(":")
+        if len(fields) != 2 or fields[0] not in directions or fields[1] not in positions:
+            raise ValueError("Unknown isolated fit representation")
+        env["CHROMAPATH_FIT_REPRESENTATION"] = fit_representation
+    if splice_mode is not None:
+        if splice_mode not in ("lex", "max-turn"):
+            raise ValueError("Unknown isolated splice mode")
+        env["CHROMAPATH_SPLICE_MODE"] = splice_mode
     if trace_mode is not None:
         if trace_mode not in ("pixel", "staircase", "polygon", "smooth"):
             raise ValueError("Unknown diagnostic contour stage")

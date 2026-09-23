@@ -1,0 +1,74 @@
+--- a/src/path/smooth.rs
++++ b/src/path/smooth.rs
+@@ -100,6 +100,55 @@ impl SubdivideSmooth {
+         splice_points
+     }
+ 
++    /// Experimental only: choose the phase and direction from the closed
++    /// geometry, run the unchanged turn accumulator, then map cuts back to
++    /// the caller's point order. This tests whether phase selection, rather
++    /// than the turn threshold, is the source of representation instability.
++    pub fn find_splice_points_canonical(path: &PathF64, threshold: f64, anchor: &str) -> Vec<bool> {
++        let n = path.path.len().saturating_sub(1);
++        if n == 0 { return vec![]; }
++        let points = &path.path[..n];
++        let area2: f64 = (0..n).map(|i| {
++            let p = points[i];
++            let q = points[(i + 1) % n];
++            p.x * q.y - q.x * p.y
++        }).sum();
++        let mut indexes: Vec<usize> = (0..n).collect();
++        if area2 < 0.0 { indexes.reverse(); }
++        let turn_at = |i: usize| {
++            let prev = points[indexes[(i + n - 1) % n]];
++            let here = points[indexes[i]];
++            let next = points[indexes[(i + 1) % n]];
++            let v1 = here - prev;
++            let v2 = next - here;
++            signed_angle_difference(&angle(&normalize(&v1)), &angle(&normalize(&v2))).abs()
++        };
++        let start = (0..n).min_by(|&a, &b| {
++            let point_order = || points[indexes[a]].x.total_cmp(&points[indexes[b]].x)
++                .then(points[indexes[a]].y.total_cmp(&points[indexes[b]].y));
++            if anchor == "max-turn" {
++                let ta = turn_at(a);
++                let tb = turn_at(b);
++                if ta.is_finite() && tb.is_finite() {
++                    tb.total_cmp(&ta).then_with(point_order)
++                } else if ta.is_finite() { std::cmp::Ordering::Less }
++                else if tb.is_finite() { std::cmp::Ordering::Greater }
++                else { point_order() }
++            } else { point_order() }
++        }).unwrap();
++        indexes.rotate_left(start);
++        let mut cycle: Vec<PointF64> = indexes.iter().map(|&i| points[i]).collect();
++        cycle.push(cycle[0]);
++        let mut selected = Self::find_splice_points(&PathF64::from_points(cycle), threshold);
++        if selected.iter().filter(|&&cut| cut).count() < 2 && n >= 2 {
++            if !selected.iter().any(|&cut| cut) { selected[0] = true; }
++            selected[n / 2] = true;
++        }
++        let mut mapped = vec![false; n];
++        for (i, &source) in indexes.iter().enumerate() { mapped[source] = selected[i]; }
++        mapped
++    }
++
+     /// Takes a splice of points, returns 4 control points representing the approximating Bezier curve using a curve-fitter.
+     pub fn fit_points_with_bezier(points: &[PointF64]) -> [PointF64; 4] {
+         Self::fit_points_with_bezier_logged(points, true)
+--- a/src/path/spline.rs
++++ b/src/path/spline.rs
+@@ -96,7 +96,12 @@ impl Spline {
+             .and_then(|mode| Self::represent_fit_path(path, &mode));
+         let path = represented.as_ref().unwrap_or(path);
+         // First locate all the splice points
+-        let mut splice_points = SubdivideSmooth::find_splice_points(&path, splice_threshold);
++        let splice_mode = std::env::var("CHROMAPATH_SPLICE_MODE").unwrap_or_default();
++        let mut splice_points = if splice_mode == "lex" || splice_mode == "max-turn" {
++            SubdivideSmooth::find_splice_points_canonical(&path, splice_threshold, &splice_mode)
++        } else {
++            SubdivideSmooth::find_splice_points(&path, splice_threshold)
++        };
+         if std::env::var_os("CHROMAPATH_CURVE_ANCHOR").is_some() {
+             let points = &path.path[..path.len()-1];
+             let n = points.len();

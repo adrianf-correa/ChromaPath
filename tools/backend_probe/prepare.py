@@ -15,7 +15,11 @@ import zipfile
 
 def prepare(root, cache, alpha=False, offline=False, local=False, guards=False, open_strokes=False,
             continuity=False, junctions=False, contact_loss=False, contact_tip=False,
-            seam_contours=False, residual_audit=False, neck_fit=False):
+            seam_contours=False, residual_audit=False, neck_fit=False,
+            junction_stability=False, junction_representation=False, circular_splice=False):
+    junction_representation = junction_representation or circular_splice
+    junction_stability = junction_stability or junction_representation
+    neck_fit = neck_fit or junction_stability
     residual_audit = residual_audit or neck_fit
     seam_contours = seam_contours or residual_audit
     contact_tip = contact_tip or seam_contours
@@ -109,6 +113,21 @@ def prepare(root, cache, alpha=False, offline=False, local=False, guards=False, 
         for extra in (["--check"], []):
             subprocess.run(["git", "apply", "--no-index", *extra, str(patch)], cwd=upstream, check=True)
         print("Applied isolated junction fit trace and support candidates (not production)")
+    if junction_stability:
+        patch = Path(__file__).with_name("visioncortex-0.8.10-junction-stability.patch").resolve()
+        for extra in (["--check"], []):
+            subprocess.run(["git", "apply", "--no-index", *extra, str(patch)], cwd=upstream, check=True)
+        print("Applied isolated curvature-guarded junction candidate (not production)")
+    if junction_representation:
+        patch = Path(__file__).with_name("visioncortex-0.8.10-junction-representation.patch").resolve()
+        for extra in (["--check"], []):
+            subprocess.run(["git", "apply", "--no-index", *extra, str(patch)], cwd=upstream, check=True)
+        print("Applied isolated contour representation audit (not production)")
+    if circular_splice:
+        patch = Path(__file__).with_name("visioncortex-0.8.10-circular-splice.patch").resolve()
+        for extra in (["--check"], []):
+            subprocess.run(["git", "apply", "--no-index", *extra, str(patch)], cwd=upstream, check=True)
+        print("Applied isolated circular splice candidates (not production)")
 
 
 if __name__ == "__main__":
@@ -127,7 +146,11 @@ if __name__ == "__main__":
     parser.add_argument("--seam-contours", action="store_true")
     parser.add_argument("--residual-audit", action="store_true")
     parser.add_argument("--neck-fit", action="store_true")
+    parser.add_argument("--junction-stability", action="store_true")
+    parser.add_argument("--junction-representation", action="store_true")
+    parser.add_argument("--circular-splice", action="store_true")
     args = parser.parse_args()
     prepare(args.root, args.cache, args.alpha, args.offline, args.local, args.guards, args.open_strokes,
             args.continuity, args.junctions, args.contact_loss, args.contact_tip, args.seam_contours,
-            args.residual_audit, args.neck_fit)
+            args.residual_audit, args.neck_fit, args.junction_stability,
+            args.junction_representation, args.circular_splice)

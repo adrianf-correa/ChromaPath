@@ -1,6 +1,6 @@
 # Próximas etapas do ChromaPath
 
-Este é o ponto de retomada atualizado em 16 de setembro de 2026.
+Este é o ponto de retomada atualizado em 23 de setembro de 2026.
 
 ## Incrementos concluídos
 
@@ -283,7 +283,7 @@ produção**. Os 116 testes Python, 123 testes + 2 doctests Rust, build WASM,
 baseline passaram. Veja a seção “Três perdas residuais” de
 [experiments.md](experiments.md) e os relatórios `residual-*`.
 
-**Checkpoint mais recente — investigação exclusiva do thin-neck (17/09):**
+**Checkpoint anterior — investigação exclusiva do thin-neck (17/09):**
 a cadeia causal está fechada. A ponta muda a fase dos cortes acumulados ao
 redor do círculo. Na parte inferior, uma amostra de subdivisão vira âncora
 de uma cúbica com somente três amostras; a tangente muda, os controles se
@@ -320,16 +320,161 @@ coordenadas diagnósticas: seção de 17/09 em `experiments.md` e relatórios
 `neck-fit-final-review`, `neck-fit-junction`, `neck-junction-full`,
 `neck-junction-real`, `neck-fit-rebuilt-check` sob `outputs/backend-investigation`.
 
-**Próximo incremento técnico, sem refazer a causa já demonstrada:** testar
-estabilidade da decisão por início/sentido do percurso e transformações da
-mesma junção. Os testes sintéticos cobrem translação/rotação/escala, mas não
-garantem reversão do contorno. Antes de promover, esclarecer a pequena
-regressão de 384 px e validar visualmente o detalhe real alterado. A candidata
-é uma correção local de suporte do fit, não solução geral da fase dos cortes.
-Não afrouxar o gate nem integrar por causa de contagem agregada. Se houver
-mudança na regra, repetir primeiro o gate local e só depois a auditoria ampla.
-Correções das seams e hipótese cromática continuam isoladas; expansão dos
-casos cromáticos fica para outra rodada. Sem commit nem push.
+**Checkpoint anterior — estabilidade de `junction-back` (17/09):** a
+regressão de **1,1875 px²** pertence a `thin-neck-384-phase0.5`. No alvo 192,
+a cúbica terminal gira menos do que a continuação da curva anterior sugere
+(0,212 contra 0,486 rad projetados); no 384, ela já gira o suficiente (0,247
+contra 0,203 rad). Mickey também satisfazia a regra ampla, mas o corte
+retrocedia seis amostras num detalhe curto; 34 pixels RGB >8 mudavam sem ganho
+demonstrado. O erro do fit sobre as amostras, isoladamente, **não** discrimina
+os casos: diminui no 384 que piora perante a referência.
+
+O refinamento experimental `curvature-back` exige um déficit de giro terminal
+coerente com o arco anterior, sem limiar de fixture, nome, cor, ID ou
+coordenada. No alvo ele produz o mesmo SVG de `junction-back`, círculo com
+máximo **0,707 px**, ponte íntegra, um componente e nenhum furo. No 384 e no
+Mickey preserva exatamente o SVG pré-`junction-back`. Em 54 controlados, só o
+alvo difere do comparador anterior; todas as seis variações de `thin-neck` e
+as seams foram auditadas. Os 12 SVGs reais são iguais ao comparador anterior.
+O gate estrito ainda reprova **2/54** por `arcs-192-phase0` e
+`curved-stroke-384-phase0`, problemas independentes e anteriores. Testes:
+**121 Python, 130 Rust e 2 doctests**; 66 casos com flags desligadas e 36
+SVGs de produção idênticos. Patch aditivo e reconstrução offline verificados.
+Detalhes e números em [experiments.md](experiments.md), seção “Estabilidade de
+`junction-back` no thin-neck e no Mickey”; relatórios `junction-curvature-*`
+em `outputs/backend-investigation`.
+
+**Decisão:** o critério refinado parece generalizável no conjunto medido,
+mas permanece **somente experimental**. Próximo incremento antes de qualquer
+promoção: acrescentar contraprovas de junções reais/sintéticas com giro
+terminal insuficiente e suficiente, inclusive mudança do ponto inicial e
+inversão do percurso no pipeline completo. A invariância da fórmula local
+sob translação/rotação/escala/reversão foi testada, mas não garante a
+invariância de suavização e cortes. Repetir o gate completo se o critério
+mudar. Não reabrir nesta linha as causas independentes de `arcs`/curva 384,
+nem misturar a regra cromática anterior. Produção intacta; sem commit/push.
+
+**Checkpoint mais recente — qualidade dos cortes e direção (23/09):** os dois
+cortes brutos perdidos em cada seam fase 0,5 separam chanfros de 1,414 px de
+laterais de 75/151/303 px. O seletor antigo produz duas retas ajustadas
+exatamente; as âncoras invariantes misturam cada par em uma cúbica de três
+amostras. A razão entre arestas sobe para 53/107/214 e o Bézier esquerdo
+desvia **7,23/15,19/31,11 px** da borda, apesar de passar a ≤0,04 px das
+amostras. Arco/corda permanece perto de 1 e o giro fica em 45° sem inflexão:
+essas medidas sozinhas não reconhecem o defeito. Uma âncora posterior restaura
+o corte direito, mas não o esquerdo; por isso o SVG final das variantes tem
+sete cortes, embora a seleção bruta tenha caído de oito para seis.
+
+Nos 66 casos salvos (54 controlados, 12 reais), foram examinados 8.857
+segmentos canônicos, incluindo 814 tripletos: neles, a maior razão entre
+arestas foi 3,61 e o maior desvio da curva à polilinha foi 0,371 px. A
+diferença sustenta investigar qualidade de ajuste e desequilíbrio de escala
+entre arestas, **sem** transformá-los agora em threshold ou custo global.
+
+A reversão foi localizada separadamente: nos traces diretos de seam,
+`thin-neck` e Mickey, polígono, amostras, cortes e arcos são equivalentes. O
+ajuste Bézier **bruto** descreve a mesma curva geométrica nos dois sentidos;
+a primeira divergência real ocorre em `retract_handles`, que compara sinais
+dos ângulos `DAB`/`ABC` de forma dirigida e recolhe um lado diferente após
+inversão. Na seam de 192 px isso troca qual chanfro recebe uma cúbica com
+~15 px de desvio. Uma ablação que inverteu só o winding dos mesmos caminhos
+produziu zero pixels diferentes nos três casos; fill não explica a primeira
+divergência ali.
+
+**Próximos experimentos mínimos, separados:** (1) avaliar candidatos a
+corte no ciclo por evento de direção/escala e pelo desvio dirigido do Bézier
+à polilinha, contrastando com curvas legítimas, densidades e escalas antes
+de propor uma partição global; (2) estudar uma proteção de controles
+simétrica à reversão como problema independente. Não ajustar
+`curvature-back` para compensar nenhum dos dois.
+
+Nada foi integrado. A auditoria cobriu os 54+12 traces; passaram 124 Python,
+131 Rust e 2 doctests. Os 54+12 SVGs canônicos salvos e 66 controles sem a
+nova flag continuam exatos; a produção foi verificada novamente: **36 SVGs
+idênticos**. Detalhes e métricas em [experiments.md](experiments.md), seção
+“Qualidade dos cortes das seams e reversão do fit”. As falhas independentes
+`arcs-192-phase0` e `curved-stroke-384-phase0` permanecem. Sem commit/push.
+
+**Checkpoint anterior — cortes circulares (23/09):** a dependência foi
+localizada dentro de `find_splice_points`: sinal inicial especial, acumulador
+começando no índice zero, reset após cada corte e fallback por `0`/`len/2`.
+Numa auditoria de 457 contornos × dez representações dos 66 casos, o seletor
+atual muda os cortes físicos em 327 contornos. Duas variantes com início e
+direção canônicos eliminam essa dependência (0/457 instáveis), mas alteram
+respectivamente 194 e 168 contornos em relação ao canônico aprovado. Uma
+terceira variante de transições de sinal também é invariante, porém altera 320
+contornos e não preserva dois cortes críticos das seams; ficou só offline.
+
+As variantes `lex` e `max-turn` foram renderizadas nos 54 controlados e 12
+reais. Ambas **reprovam**: somente 26/54 e 30/54 renders controlados exatos,
+48/54 topologias exatas, apenas 1/12 real idêntico e sete falhas cada no gate.
+As três seams de fase 0,5 perdem dois cortes, voltam a exibir coral e chegam a
+30,5 px de erro máximo de silhueta em 384. Mickey e outros detalhes reais
+também mudam. No `thin-neck-192-phase0.5`, ponte/topologia são mantidas,
+mas 340 pixels diferentes ficam fora da ROI da junção; não é ganho líquido.
+
+Um teste direto em Rust confirmou cortes físicos equivalentes em 30/30
+combinações de thin-neck, seam e Mickey com cinco inícios e duas direções.
+Mesmo assim, somente 15/30 renders são exatos: os percursos invertidos ainda
+mudam o fit/fill. Isso é um mecanismo **posterior aos cortes**, que não deve
+ser disfarçado com ajustes de `curvature-back`.
+
+**Decisão:** nenhuma seleção nova está pronta. O próximo incremento técnico
+é instrumentar o contorno das seams que perde exatamente dois cortes,
+comparando arcos, tangentes, controles e erro de ajuste antes/depois. A menor
+hipótese a testar é uma partição circular guiada por eventos geométricos e
+qualidade do fit, sem âncora arbitrária nem threshold novo. Tratar a
+dependência de direção do fit/fill separadamente. Repetir dez representações,
+54 controlados, 12 reais e gates completos antes de cogitar integração.
+
+Validação de isolamento: 122 Python (com integrações), 131 Rust, 2 doctests,
+66 saídas sem flags exatas, 54+12 canônicos exatos e 36 SVGs de produção
+idênticos. Detalhes em [experiments.md](experiments.md), seção “Cortes
+circulares”. Não alterar produção, não promover `curvature-back`, não reabrir
+`arcs`/`curved-stroke` como se estivessem resolvidos e não fazer commit/push.
+
+**Checkpoint anterior — invariância de representação (22/09):** a
+conclusão anterior foi refutada por um gate mais forte. O mesmo contorno foi
+reindexado por um ponto, um quarto, meia volta e o último ponto, e também
+invertido, depois da suavização e antes da seleção de cortes. No alvo,
+`curvature-back` dispara em `forward:{zero,one,quarter,last}`, não dispara em
+`forward:half` e não dispara em nenhuma das cinco orientações invertidas.
+
+A causa é concreta e anterior ao predicado de curvatura: `find_splice_points`
+acumula giro linearmente desde o índice zero. No ponto intermediário do alvo,
+o acumulado é 0,864188 rad no início canônico e gera corte; com meia volta é
+0,712720 rad e o corte migra ao vértice seguinte, onde chega a 0,924820 rad.
+Na inversão, a mudança de sinal coloca o corte do outro lado. A reparação exige
+um trecho dirigido de três pontos terminando numa quina, portanto também deixa
+de reconhecer a mesma vizinhança ao inverter a sequência. A fórmula isolada
+de déficit de curvatura é invariável; a decisão integrada não é.
+
+Em 66 casos, os disparos variam: somente `thin-neck-192-phase0.5` no canônico
+e `forward:one`; ele mais `thin-neck-384-phase0` em `forward:quarter`;
+`thin-neck-96-phase0` e `thin-neck-384-phase0` em `forward:half`; somente o
+alvo em `forward:last`; nenhum caso nas orientações invertidas. O render muda
+em 21/28/29/21 dos 54 controlados sob os quatro deslocamentos e em 47/54 nos
+dois modos invertidos. As 12 imagens reais também não são invariantes: apenas
+a Logo Perflex fica visualmente exata em `forward:one` e `forward:half`; nos
+demais modos, mudam as 12. Parte substancial das diferenças do alvo fica fora
+da ROI da junção. Todos os SVGs textuais mudam devido a `M`/ordem/direção, mas
+o render confirma que não é apenas serialização.
+
+O gate canônico reconstruído continua estável: **54/54 SVGs controlados** e
+**12/12 reais** exatos aos relatórios anteriores, com somente as falhas antigas
+`arcs-192-phase0` e `curved-stroke-384-phase0`. Sob representação alterada
+surgem outras reprovações; elas são novas e não contam como solução das antigas.
+Validação: **122 Python, 131 Rust e 2 doctests**, 66 saídas com flags desligadas
+e **36 SVGs de produção** exatos.
+
+**Decisão atual:** `curvature-back` **não está pronto para o próximo gate** e
+continua experimental. Não adicionar threshold ou caso especial. Próximo
+incremento técnico: investigar uma segmentação angular verdadeiramente
+circular e uma descrição não dirigida da junção, preservando o caminho/fill;
+somente depois reaplicar o predicado de curvatura e repetir deslocamentos,
+inversões, 54 controlados e 12 reais. Detalhes e lista exata dos casos em
+[experiments.md](experiments.md), seção “Invariância de representação do
+`curvature-back`”. Produção intacta; sem commit/push.
 
 Os comprimentos 6–10 ficam para uma rodada posterior com mais curvas pequenas
 e casos reais. A referência de cor Delta E 8, quinas 45 e VTracer 0.6.15 continuam

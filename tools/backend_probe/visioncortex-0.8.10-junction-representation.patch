@@ -1,0 +1,83 @@
+--- a/src/path/spline.rs
++++ b/src/path/spline.rs
+@@ -92,6 +92,9 @@ impl Spline {
+ 
+     fn from_path_f64_with_support(path: &PathF64, splice_threshold: f64,
+                                  support: &[(PointF64, bool)]) -> Self {
++        let represented = std::env::var("CHROMAPATH_FIT_REPRESENTATION").ok()
++            .and_then(|mode| Self::represent_fit_path(path, &mode));
++        let path = represented.as_ref().unwrap_or(path);
+         // First locate all the splice points
+         let mut splice_points = SubdivideSmooth::find_splice_points(&path, splice_threshold);
+         if std::env::var_os("CHROMAPATH_CURVE_ANCHOR").is_some() {
+@@ -153,6 +156,38 @@ impl Spline {
+         result
+     }
+ 
++    fn represent_fit_path(path: &PathF64, mode: &str) -> Option<PathF64> {
++        if path.len() < 2 || path.path.first() != path.path.last() { return None; }
++        let mut points = path.path[..path.len()-1].to_vec();
++        if points.is_empty() { return None; }
++        let mut fields = mode.split(':');
++        let direction = fields.next()?;
++        let position = fields.next()?;
++        if fields.next().is_some() { return None; }
++        let reversed = match direction {
++            "forward" => false,
++            "reverse" => true,
++            _ => return None,
++        };
++        if reversed { points.reverse(); }
++        let len = points.len();
++        let shift = match position {
++            "zero" => 0,
++            "one" => 1 % len,
++            "quarter" => len / 4,
++            "half" => len / 2,
++            "last" => len - 1,
++            _ => return None,
++        };
++        points.rotate_left(shift);
++        points.push(points[0]);
++        if std::env::var_os("CHROMAPATH_FIT_TRACE").is_some() {
++            eprintln!("{{\"event\":\"fit_representation\",\"mode\":\"{}\",\"points\":{},\"shift\":{},\"reversed\":{}}}",
++                mode, len, shift, reversed);
++        }
++        Some(PathF64::from_points(points))
++    }
++
+     fn repair_support_splices(path: &[PointF64], support: &[(PointF64,bool)],
+                               splice_points: &mut [bool], variant: &str) {
+         let len=path.len();
+@@ -383,6 +418,24 @@ mod tests {
+         assert!(Spline::has_curvature_deficit(&reversed_arc,&reversed_fit,1.));
+     }
+ 
++    #[test]
++    fn fit_representation_preserves_the_closed_cycle() {
++        let points=vec![PointF64::new(0.,0.),PointF64::new(2.,0.),
++                        PointF64::new(2.,1.),PointF64::new(0.,1.),PointF64::new(0.,0.)];
++        let path=PathF64::from_points(points.clone());
++        for mode in ["forward:zero","forward:one","forward:quarter","forward:half",
++                     "forward:last","reverse:zero","reverse:quarter","reverse:last"] {
++            let represented=Spline::represent_fit_path(&path,mode).unwrap();
++            assert_eq!(represented.path.first(),represented.path.last());
++            let mut actual=represented.path[..represented.len()-1].to_vec();
++            let mut expected=points[..points.len()-1].to_vec();
++            actual.sort_by(|a,b| a.x.partial_cmp(&b.x).unwrap().then(a.y.partial_cmp(&b.y).unwrap()));
++            expected.sort_by(|a,b| a.x.partial_cmp(&b.x).unwrap().then(a.y.partial_cmp(&b.y).unwrap()));
++            assert_eq!(actual,expected);
++        }
++        assert!(Spline::represent_fit_path(&path,"invalid:one").is_none());
++    }
++
+     #[test]
+     fn test_spline_to_svg() {
+         let spline = Spline {
+@@ -406,4 +459,4 @@ mod tests {
+             "M2 3 C4 3 4 5 6 5 ".to_owned()
+         );
+     }
+-}
+\ No newline at end of file
++}

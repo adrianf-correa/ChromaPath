@@ -28,7 +28,8 @@ SCENES = (GEOMETRY_SCENES, COUNTER_SCENES, GUARD_SCENES)
 
 
 def run(root, output, node, wasm, guard, curve_anchor=False,
-        patch="local-guard-contact-tip", color_ratio=None, fit_variant=None):
+        patch="local-guard-contact-tip", color_ratio=None, fit_variant=None,
+        fit_representation=None, splice_mode=None):
     output.mkdir(parents=True, exist_ok=False)
     jobs, rows = [], []
     for source_name, scenes in zip(SAVED, SCENES):
@@ -46,7 +47,8 @@ def run(root, output, node, wasm, guard, curve_anchor=False,
             raw = probe(node, wasm, old / "input.rgba", (size, size),
                         int(previous["preprocessing"]["filter_speckle"]), stem,
                         patch, contour_guard=guard, curve_anchor=curve_anchor,
-                        color_ratio=color_ratio, fit_variant=fit_variant)
+                        color_ratio=color_ratio, fit_variant=fit_variant,
+                        fit_representation=fit_representation, splice_mode=splice_mode)
             segmented_bytes = stem.with_suffix(".rgba").read_bytes()
             source_exact = segmented_bytes == (old / "contact-tip.rgba").read_bytes()
             segmented = np.frombuffer(segmented_bytes, dtype=np.uint8).reshape(size, size, 4)
@@ -102,6 +104,7 @@ def run(root, output, node, wasm, guard, curve_anchor=False,
     assert len(report_rows) == 54
     result = dict(wasm_sha256=hashlib.sha256(wasm.read_bytes()).hexdigest(), contour_guard=guard,
                   curve_anchor=curve_anchor, patch=patch, color_ratio=color_ratio, fit_variant=fit_variant,
+                  fit_representation=fit_representation, splice_mode=splice_mode,
                   renderer=renderer,
                   controlled_cases=len(report_rows), rows=report_rows)
     (output / "report.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
@@ -109,7 +112,8 @@ def run(root, output, node, wasm, guard, curve_anchor=False,
 
 
 def run_real(root, output, node, wasm, guard, curve_anchor=False,
-             patch="local-guard-contact-tip", color_ratio=None, fit_variant=None):
+             patch="local-guard-contact-tip", color_ratio=None, fit_variant=None,
+             fit_representation=None, splice_mode=None):
     """Measure candidate changes on the saved twelve real-image inputs."""
     output.mkdir(parents=True, exist_ok=False)
     prior_root = root / "junction-tip-regressions"
@@ -126,7 +130,8 @@ def run_real(root, output, node, wasm, guard, curve_anchor=False,
         raw = probe(node, wasm, old / "input.rgba", size,
                     int(previous["preprocessing"]["filter_speckle"]), stem,
                     patch, contour_guard=guard, curve_anchor=curve_anchor,
-                    color_ratio=color_ratio, fit_variant=fit_variant)
+                    color_ratio=color_ratio, fit_variant=fit_variant,
+                    fit_representation=fit_representation, splice_mode=splice_mode)
         source_exact = stem.with_suffix(".rgba").read_bytes() == (old / "contact-tip.rgba").read_bytes()
         if patch == "local-guard-contact-tip":
             assert source_exact, case
@@ -160,6 +165,7 @@ def run_real(root, output, node, wasm, guard, curve_anchor=False,
     assert len(results) == 12
     result = dict(wasm_sha256=hashlib.sha256(wasm.read_bytes()).hexdigest(), contour_guard=guard,
                   curve_anchor=curve_anchor, patch=patch, color_ratio=color_ratio, fit_variant=fit_variant,
+                  fit_representation=fit_representation, splice_mode=splice_mode,
                   real_cases=len(results), renderer=renderer, rows=results,
                   note="Real-image difference measures change, not fidelity; no vector ground truth.")
     (output / "report.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
@@ -207,7 +213,9 @@ if __name__ == "__main__":
     parser.add_argument("--patch", choices=("local-guard-contact-tip", "local-guard-contact-tip-color"),
                         default="local-guard-contact-tip")
     parser.add_argument("--color-ratio", type=float)
-    parser.add_argument("--fit-variant", choices=("support-back", "support-join", "junction-back"))
+    parser.add_argument("--fit-variant", choices=("support-back", "support-join", "junction-back", "curvature-back"))
+    parser.add_argument("--fit-representation")
+    parser.add_argument("--splice-mode", choices=("lex", "max-turn"))
     parser.add_argument("--real", action="store_true")
     parser.add_argument("--verify-disabled", action="store_true")
     args = parser.parse_args()
@@ -215,7 +223,9 @@ if __name__ == "__main__":
         verify_disabled(args.root, args.output, args.node, args.wasm)
     elif args.real:
         run_real(args.root, args.output, args.node, args.wasm, args.guard, args.curve_anchor,
-                 args.patch, args.color_ratio, args.fit_variant)
+                 args.patch, args.color_ratio, args.fit_variant, args.fit_representation,
+                 args.splice_mode)
     else:
         run(args.root, args.output, args.node, args.wasm, args.guard, args.curve_anchor,
-            args.patch, args.color_ratio, args.fit_variant)
+            args.patch, args.color_ratio, args.fit_variant, args.fit_representation,
+            args.splice_mode)
