@@ -354,7 +354,193 @@ invariância de suavização e cortes. Repetir o gate completo se o critério
 mudar. Não reabrir nesta linha as causas independentes de `arcs`/curva 384,
 nem misturar a regra cromática anterior. Produção intacta; sem commit/push.
 
-**Checkpoint mais recente — qualidade dos cortes e direção (23/09):** os dois
+**Checkpoint mais recente — eventos + adaptação + validação independente
+(24/09):** a combinação de eventos físicos obrigatórios e amostras
+adaptativas foi auditada em **130 subtrechos** dos 54 controlados + 12
+imagens reais. O erro contínuo do fit escolheu pontos; um raster de traço
+local a 4× mediu perda/adição somente depois, sem influenciar a escolha.
+Com todos os eventos (128 viáveis no orçamento experimental 80), a área
+raster melhorou/piorou/empatou em **24/7/97**. Extremos+contato com ponto
+médio adaptativo cobriu os 130, mas deu **44/72/14**. Uma segunda sonda
+ofereceu também cada vértice omitido como ponto **opcional**, preservando
+extremos+contato: **83/23/24** no raster, erro contínuo melhor/pior em
+**95/2**, máximo **37 amostras**. Ela preserva seam, melhora a
+`triple-junction` 384 e cabe nos dois subtrechos de 82 vértices usando
+31/29 amostras, mas piora junções/curvas reais (`inclined-neck`, detalhes
+limpos e uma curva do Mickey). Checagens a 8× confirmaram tanto ganhos
+quanto perdas. A métrica de seleção isolada não é gate de qualidade.
+
+Os eventos e primeiro ponto adaptativo foram equivalentes em **457 contornos
+× dez representações** (cinco origens, dois sentidos); o proxy de contato
+com contornos vizinhos também foi equivalente nos 130. Um desempate por
+índice da lista nos vãos iguais foi corrigido **somente na sonda** usando
+a posição física: os 130 conjuntos de amostras finais agora coincidem
+direto/inverso. Isso não prova invariância de Bézier/fill/SVG.
+
+**Decisão:** nenhuma variante está pronta para SVG experimental completo,
+quanto menos produção. As **23 perdas raster independentes** já reprovam o
+candidato mais forte; não mascará-las com thresholds ou com o nome dos
+fixtures. **Próximo incremento mínimo:** investigar os casos onde uma
+amostra diminui erro máximo mas aumenta perda/adição ou prejudica contato;
+buscar um critério geométrico/topológico independente que proteja junções
+sem retirar a amostra necessária na seam. Os dois trechos de 82 sugerem
+vértices redundantes para o fit local, mas ainda requerem prova de
+silhueta/topologia e eventual divisão real antes de qualquer promoção.
+Somente uma candidata sem essas contraprovas deve passar ao gate de SVGs,
+renders, componentes/furos dos 54+12. Produção e parâmetros públicos
+intactos. Passaram **135 Python, 131 Rust, 2 doctests**; **36 SVGs de
+produção idênticos**. Detalhes em [experiments.md](experiments.md), seção
+“Eventos restritos, pontos adaptativos e validação independente”. Sem
+commit/push.
+
+**Checkpoint anterior — eventos e orçamento (24/09):** a sonda avaliou
+130 subtrechos dos 54 controlados + 12 reais, com taxonomia física, classes
+de eventos, ablação individual nas seams/`triple-junction` e orçamentos
+totais 8/24/48/80. A explicação causal mudou: o canto principal da seam
+**e** o da junção são necessários. Na seam 192, amostrar uma vez a longa
+lateral desloca o controle que extravasa e reduz erro **15,19→0,76 px**;
+na junção 384, acrescentar uma amostra à cauda reta desloca outro controle
+e piora **4,01→9,62 px**. Assim, a regressão não é simplesmente “eventos
+demais”: forçar pontos uniformes em toda curva também é prejudicial.
+
+Nenhuma classe simples de evento passou. “Somente extremos de giro” sem
+preenchimento piorou 62/130 trechos; “somente contato” também falhou. Com
+todos os eventos e 24 pontos fixos, 34/101 trechos viáveis pioraram.
+Dois `curved-stroke-384` possuem 82 vértices não collineares e não cabem
+no orçamento 80, embora uma grade sem eventos tenha erro local próximo ao
+original. Não há divisão natural validada para eles. A auditoria física
+sob inserções equivalentes e 457 contornos × dez representações não encontrou
+divergência nas classes comparáveis; o contato entre contornos ainda precisa
+de auditoria própria.
+
+Um **piloto de orçamento**, com todos os vértices ainda preservados, só
+aceitou pontos adicionais quando o erro geométrico medido caiu. Nos 128
+trechos que cabem em 80, as seis seams resegmentadas melhoraram e as três
+junções regressivas mantiveram o erro; máximo final **73 pontos**. Mas a
+ausência de piora na mesma métrica usada para aceitar é esperada por
+construção. Não valida silhueta preenchida/topologia, não escolhe eventos
+mínimos e deixa os dois longos fora. **Não é candidata pronta ao gate 54+12.**
+
+**Próximo incremento mínimo:** cruzar ablação de eventos físicos com
+preenchimento adaptativo em junções de várias escalas e imagens reais,
+avaliando com uma medida independente e cobertura/topologia local. Investigar
+os dois trechos de 82 pontos para separar amostras redundantes de uma
+necessidade real de mais de um Bézier. Exigir invariância do proxy de contato
+com outros contornos antes de usá-lo como regra. Só uma candidata que passe
+esses bloqueios deve gerar SVGs completos para o gate 54+12. Produção,
+`find_splice_points`, `curvature-back`, `flo_curves` e `retract_handles`
+intactos. Detalhes em [experiments.md](experiments.md), seção “Taxonomia e
+ablação de eventos com orçamento finito”. Passaram **133 Python, 131 Rust e
+2 doctests**; as 12 imagens de produção foram reprocessadas e os **36 SVGs
+permanecem idênticos**. Sem commit/push.
+
+**Checkpoint anterior — entrada canônica do fit (24/09):** a sonda
+experimental equalizou a amostragem por comprimento de arco, preservando
+todos os vértices não collineares. Nos 29 subtrechos, quatro distribuições
+exatamente equivalentes produziram a mesma entrada e o mesmo fit; nos 457
+contornos dos 54 controlados + 12 reais, dez representações deram zero
+diferenças da entrada. Isso resolve a dependência das inserções de pontos
+**na entrada**, não a assimetria do fit sob inversão (até 1,166 px).
+
+As seams de 192/384 melhoraram muito (na esquerda de 192, 15,187 px original
+para 0,874/1,015/1,010 px nas três densidades). Porém junções legítimas
+pioraram: `triple-junction-384-phase0:c3:s10` foi de 4,01 para até 9,83 px.
+Em 96 px, a seam ainda ficou em torno de 3,2 px. **Não há regra geral
+aprovada.** Preservar todo pequeno vértice também ultrapassa o limite de
+100 pontos: 179/457 contornos fechados já o fazem na grade nominal de 24.
+Uma sonda separada confirmou que com 101 pontos o último cai num bloco
+unitário descartado e com 102 há duas curvas; o `visioncortex` consome só a
+primeira. Não modificar esse limite nem o fitter nesta etapa.
+
+**Próximo incremento mínimo:** pesquisar uma definição geométrica/topológica
+*seletiva* de evento obrigatório que retenha a quina da seam sem sobrepesar
+as junções genuínas; tratar junto o orçamento de amostras e a fronteira de
+blocos. Exigir melhora simultânea de seams e `triple-junction`, estabilidade
+sob direção e cobertura local antes de sequer gerar uma candidata integrada
+para o gate 54+12, silhueta/topologia. Nenhum seletor, custo ou threshold
+novo foi aprovado. `curvature-back`, `retract_handles`, `arcs` e
+`curved-stroke` não foram ajustados. Produção e parâmetros públicos intactos.
+Passaram 131 Python, 131 Rust e 2 doctests; **36 SVGs de produção exatos**.
+Detalhes em [experiments.md](experiments.md), seção “Entrada canônica por
+arco e fronteira de 100 pontos”. Sem commit/push.
+
+**Checkpoint anterior — reamostragem física do ajuste (23/09):** 29
+subtrechos representativos (seams, `thin-neck`, `triple-junction`, Mickey,
+curvas e imagens reais) geraram 330 ajustes em ambos os sentidos. Das 292
+variantes de polilinha exata, a maior diferença física foi `5,7e-14 px`;
+nos 457 contornos dos 54+12 casos, o comprimento de arco normalizado `s`
+coincidiu nas dez representações. Os eventos de maior giro não mudaram de
+ponto nem de `s` nas 234 perturbações exatas.
+
+Para uma **curva fixa**, erro máximo bidirecional e normalizado por arco foi
+estável (`≤5,7e-15 px` de variação); 512→1024 amostras mudaram o máximo
+em até `0,00252 px`. Já o Bézier **recalculado** mudou até **30,41 px** sem
+mudança de polilinha; 64/234 perturbações exatas mudaram mais de 1 px. Na
+seam de 192 px, amostrar a lateral longa reduziu o erro de **15,19 para
+0,74 px**; inserir a mesma quantidade de pontos só no chanfro curto manteve
+**15,19 px**. Direção da tangente e canto físico não mudaram; o comprimento
+do primeiro controle caiu de 50,67 para 2,53 px no caso que melhorou.
+
+A causa é a dependência do `flo_curves` das amostras presentes no ajuste
+por mínimos quadrados e na checagem de erro. Há outro limite discreto de
+**100 pontos por bloco**: vaca 63→125 e `curved-stroke` 53→105 passaram de
+uma para duas curvas em oito variantes; o uso somente da primeira curva
+pelo `visioncortex` foi distinguido do fit completo. `retract_handles` não
+foi acionado nem alterado nesta sonda.
+
+Nos ajustes originais, as seams ficaram em **0,0946–0,1022** de erro bruto
+dividido pelo arco, versus máximo **0,0516** nos 5.822 trechos canônicos
+com ≥3 amostras. Mas a mesma seam deixa de ser outlier quando o fitter
+recebe amostras adicionais na lateral. Logo a métrica física é estável
+**para avaliar uma curva dada**, não ainda como custo de partição independente
+da amostragem. A normalização pela menor aresta segue rejeitada; o
+desbaste que remove cantos mudou a própria geometria em até 12,25 px e
+não conta como teste de invariância.
+
+**Próximo incremento mínimo:** experimentar apenas na sonda um ajuste com
+amostragem equalizada por arco **que preserve os vértices de evento**;
+analisar à parte a transição de blocos de 100 pontos. Comparar primeiro
+seams, triple-junction, vaca e Cubo mágico. Não criar ainda custo global ou
+novo seletor; não misturar a assimetria independente de `retract_handles`.
+Produção intacta. Evidências em [experiments.md](experiments.md), seção
+“Reamostragem do mesmo subtrecho físico”.
+Validação: **129 Python, 131 Rust e 2 doctests** passaram; a produção
+reprocessou 12 imagens reais e manteve **36 SVGs byte a byte idênticos**.
+O experimento não gerou SVG, portanto ainda não há gate novo de
+silhueta/topologia que autorize integrar uma regra.
+
+**Checkpoint anterior — triagem de evento local circular (23/09):** o
+descritor físico de cada vértice (posição, módulo do giro, arestas adjacentes)
+foi equivalente nas dez representações dos 457 contornos dos 54 casos
+controlados e 12 reais: **zero divergências** após tratar dois contornos
+degenerados com giro indefinido. Isso valida o descritor como insumo possível,
+**não** uma nova escolha de cortes. O escore `|giro| × contraste de arestas`
+não distingue sozinho os chanfros: 101 vértices de 29 casos têm escore >=40,
+inclusive junções legítimas. O número 40 não é threshold proposto.
+
+A razão “desvio da curva à polilinha / menor aresta” é 5,11/10,74/22,00 nos
+três chanfros esquerdos das seams resegmentadas, contra máximo 0,132 nos 814
+tripletos canônicos. Mas, entre todos os 5.822 segmentos canônicos com três
+ou mais amostras, **oito** ultrapassam 1 em `triple-junction`, `vaca` e
+`Cubo mágico` (máximo 2,72). A menor aresta pode refletir apenas a densidade
+de amostragem, logo o limite unitário não é uma regra global segura. Nenhum
+novo seletor foi implementado; não há novo gate de render a atribuir a esta
+triagem. `lex` e `max-turn` continuam reprovados pelo gate anterior.
+
+**Próximo incremento mínimo:** medir desvio por subtrecho em densidades
+diferentes do mesmo contorno e verificar qual evento físico deve separar a
+curva, antes de formular uma partição circular e seu custo de complexidade.
+Só um seletor real que preserve os cortes físicos sob dez representações e
+melhore o alvo sem regressões deve entrar no gate 54+12, silhueta/topologia,
+testes e 36 SVGs. Tratar a assimetria posterior de `retract_handles`
+separadamente. Produção e `curvature-back` não mudaram. Detalhes em
+[experiments.md](experiments.md), seção “Triagem de evento local circular”.
+Auditoria reproduzível em `tools/splice_local_event_audit.py`: **126 Python,
+131 Rust e 2 doctests** passaram; a comparação refeita confirmou **36 SVGs
+de produção idênticos**. O controle salvo com flags desligadas permanece
+66/66 SVGs/RGBA exato. Nenhum candidato novo chegou ao gate de render.
+
+**Checkpoint anterior — qualidade dos cortes e direção (23/09):** os dois
 cortes brutos perdidos em cada seam fase 0,5 separam chanfros de 1,414 px de
 laterais de 75/151/303 px. O seletor antigo produz duas retas ajustadas
 exatamente; as âncoras invariantes misturam cada par em uma cúbica de três
