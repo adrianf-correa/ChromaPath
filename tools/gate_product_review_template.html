@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ChromaPath — revisão visual para decisão de produto</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f8fb,#141b23);--fg:light-dark(#14283c,#eef3f7);--muted:light-dark(#40576d,#becbd7);--surface:light-dark(#fff,#202a35);--line:light-dark(#c4d1dd,#4d5a69)}
+*{box-sizing:border-box}body{margin:0;padding:24px;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}main{max-width:1480px;margin:auto}h1{font-size:26px;margin:0 0 8px}h2{font-size:21px;margin:22px 0 10px}h3{font-size:17px;margin:0 0 8px}p{margin:8px 0}button,select{font:inherit;color:var(--fg);background:var(--surface);border:1px solid var(--line);padding:8px 12px;border-radius:5px}button[aria-pressed=true]{font-weight:650;outline:2px solid var(--fg)}button,select,label{cursor:pointer}a{color:var(--fg);text-underline-offset:3px}small,.secondary{color:var(--muted)}.toolbar{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:18px 0}.toolbar label{display:flex;gap:8px;align-items:center}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}figure{margin:0;min-width:0}figcaption{margin:5px 0 10px}.overview{max-width:100%;height:auto;display:block}.preview{width:100%;height:300px;object-fit:contain;background:#fff}.map{width:100%;height:240px;object-fit:contain;background:#000}.native-frame{overflow:auto;max-width:100%;background:#fff;border:1px solid var(--line)}.native-frame img{display:block;max-width:none;height:auto}.zoom-frame{overflow:auto;max-width:100%;background:#fff;border:1px solid var(--line)}.zoom-frame img{display:block;max-width:none;height:auto}.summary{background:var(--surface);padding:18px;border:1px solid var(--line);border-radius:7px}.summary ul{padding-left:20px}.summary li{margin:7px 0}.links{display:flex;flex-wrap:wrap;gap:18px;margin:12px 0}.decisions{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}.decisions label{display:flex;flex-direction:column;gap:6px}textarea{display:block;width:100%;min-height:180px;font:14px/1.5 ui-monospace,monospace;background:var(--surface);color:var(--fg);border:1px solid var(--line);padding:12px}hr{border:0;border-top:1px solid var(--line);margin:28px 0}.row-note{max-width:1040px}#copy-status{color:var(--muted)}@media(max-width:760px){body{padding:14px}.grid,.pair{grid-template-columns:1fr}.toolbar label{align-items:flex-start;flex-direction:column}.preview{height:280px}}@media print{button,select,.native-frame,.zoom-frame,.decision-output{display:none}.grid{grid-template-columns:repeat(3,1fr)}body{background:white;color:black}.preview{height:240px}}
+</style>
+<style>select,.toolbar label{max-width:100%}</style>
+</head>
+<body><main>
+<h1>Cinco escolhas start — revisão visual de produto</h1>
+<p>Sem nova regra, métrica ou alteração da candidata. Medidas copiadas do gate B; nenhuma decisão humana A/B/C foi preenchida.</p>
+<details><summary>Como ler e limites desta apresentação</summary>
+<ul>
+<li>Normal e start vêm dos renders independentes 8× já salvos. A vista 1× usa a integração por área existente; o zoom recorta esses mesmos pixels, sem novo renderer ou ajuste.</li>
+<li>Os mapas mostram diferença RGB absoluta por canal, com ganho visual fixo ×8. Preto significa RGB igual; brilho não é novo score. As versões brutas ×1 também podem ser abertas.</li>
+<li>Referência de produto conserva alpha sobre branco. A opção RGB do gate descarta alpha, exatamente como a referência usada nas medidas congeladas. No Cubo essa distinção é importante; os números não são recalculados.</li>
+<li>A caixa magenta é apenas a localização do zoom. Recortes usam todos os pixels realmente diferentes entre normal/start no composto 8×, mais 2 px nativos de contexto.</li>
+<li>Componentes e contatos de paleta são proxies raster, não prova de desconexão vetorial. Os quatro casos ciano/azul compartilham o mesmo efeito local.</li>
+<li>Visibilidade é observação subjetiva, não teste cego ou garantia para qualquer tela. A prancha é reduzida; use 1× para decidir sem zoom, com navegador em 100%.</li>
+</ul></details>
+<h2>Prancha — cinco casos lado a lado</h2>
+<a href="prancha-cinco-casos.png">Abrir prancha no tamanho original</a>
+<img class="overview" src="prancha-cinco-casos.png" alt="Prancha com cinco colunas: referência, normal, start, diferenças e dois zooms por caso">
+<hr>
+<div class="toolbar">
+<label>Caso <select id="case-select" aria-label="Caso da comparação"></select></label>
+<label>Referência <select id="reference-mode"><option value="reference">Visual de produto · alpha sobre branco</option><option value="gate">RGB usado no gate · alpha descartado</option></select></label>
+</div>
+<h2 id="case-title"></h2>
+<div class="grid">
+<figure><h3>1. Referência raster preparada</h3><img id="preview-reference" class="preview" alt="Referência raster preparada"><figcaption id="reference-label"></figcaption></figure>
+<figure><h3>2. Normal</h3><img id="preview-normal" class="preview" alt="Resultado normal completo"><figcaption>Visão geral reduzida, não teste 1×.</figcaption></figure>
+<figure><h3>3. Start escolhido</h3><img id="preview-start" class="preview" alt="Resultado start completo"><figcaption>Mesmo enquadramento e escala de normal.</figcaption></figure>
+</div>
+<div class="pair">
+<figure><h3>4. Normal × referência</h3><img id="diff-normal" class="map" alt="Mapa RGB absoluto normal menos referência"><figcaption><a id="raw-normal" href="#">Abrir diferença bruta ×1</a></figcaption></figure>
+<figure><h3>5. Start × referência</h3><img id="diff-start" class="map" alt="Mapa RGB absoluto start menos referência"><figcaption><a id="raw-start" href="#">Abrir diferença bruta ×1</a></figcaption></figure>
+</div>
+<p class="secondary row-note">Mapas: |diferença RGB| por canal, brilho ×8 fixo para todos os casos. Preto = igual. Saturação apenas visual; sem média, novo score, threshold ou ajuste de ranking.</p>
+<h2>Inspeção sem zoom — tamanho 1×</h2>
+<div class="toolbar" id="native-controls" aria-label="Alternar imagens em tamanho normal">
+<button type="button" data-native="reference" aria-pressed="false">Referência</button><button type="button" data-native="normal" aria-pressed="true">Normal</button><button type="button" data-native="start" aria-pressed="false">Start</button>
+</div>
+<p class="secondary">1 pixel do raster por pixel CSS; navegador em 100%. A imagem não é reduzida. Role o quadro apenas se ela exceder a largura da tela.</p>
+<div class="native-frame"><img id="native-image" alt="Imagem integral sem redução, tamanho nativo"></div>
+<h2>6. Zoom apenas da região alterada — 8×</h2>
+<p id="zoom-label" class="secondary"></p>
+<div class="grid">
+<figure><h3>Referência</h3><div class="zoom-frame"><img id="zoom-reference" alt="Raster de referência ampliado 8 vezes sem filtro"></div></figure>
+<figure><h3>Normal</h3><div class="zoom-frame"><img id="zoom-normal" alt="Recorte 8x do render salvo normal"></div></figure>
+<figure><h3>Start</h3><div class="zoom-frame"><img id="zoom-start" alt="Recorte 8x do render salvo start"></div></figure>
+</div>
+<div class="links"><a id="changed-mask" href="#">Pixels alterados: máscara exata</a><a id="zoom-diff-normal" href="#">Diferença local normal × referência</a><a id="zoom-diff-start" href="#">Diferença local start × referência</a><a id="case-board" href="#">Prancha individual</a></div>
+<section class="summary" aria-labelledby="caption-title"><h2 id="caption-title">Legenda — medidas já salvas</h2><ul id="notes"></ul><p>Essas observações não selecionam A/B/C e não autorizam integração.</p></section>
+<hr>
+<h2>Decisão humana, por caso</h2>
+<p>A — trade-off aceitável para o produto.<br>B — perceptível, mas aceitável como limitação conhecida.<br>C — inaceitável para integração.</p>
+<p class="secondary">Escolhas ficam apenas nesta revisão/navegador; não alteram arquivos do projeto, candidata ou aprovação do gate.</p>
+<div id="product-decisions" class="decisions"></div>
+<section class="decision-output"><h3>Resumo para compartilhar sua decisão</h3><textarea id="decision-text" readonly aria-label="Resumo das escolhas humanas"></textarea><div class="toolbar"><button type="button" id="copy-decisions">Copiar escolhas</button><span id="copy-status" aria-live="polite"></span></div></section>
+</main>
+<script type="application/json" id="review-data">__REVIEW_DATA__</script>
+<script>
+(()=>{
+const cases=JSON.parse(document.getElementById('review-data').textContent);
+const byId=id=>document.getElementById(id);
+const pick=byId('case-select'),mode=byId('reference-mode');let native='normal';
+const choices={};let saved={};try{saved=JSON.parse(localStorage.getItem('chromapath-product-review-gate-b-v1')||'{}')}catch(e){}
+cases.forEach((c,i)=>{const o=document.createElement('option');o.value=String(i);o.textContent=c.id;pick.append(o);const label=document.createElement('label');label.append(document.createTextNode(c.id));const s=document.createElement('select');s.setAttribute('aria-label','Decisão para '+c.id);[['','Sem decisão'],['A','A — aceitável'],['B','B — limitação conhecida'],['C','C — inaceitável']].forEach(([value,text])=>{const o=document.createElement('option');o.value=value;o.textContent=text;s.append(o)});choices[c.id]=['A','B','C'].includes(saved[c.id])?saved[c.id]:'';s.value=choices[c.id];s.addEventListener('change',()=>{choices[c.id]=s.value;try{localStorage.setItem('chromapath-product-review-gate-b-v1',JSON.stringify(choices))}catch(e){}writeChoices()});label.append(s);byId('product-decisions').append(label)});
+function writeChoices(){byId('decision-text').value=cases.map(c=>c.id+': '+(choices[c.id]||'sem decisão')).join('\n')+'\n\nDecisão de produto apenas; candidata permanece congelada.'}
+function show(){const c=cases[Number(pick.value)],r=mode.value;const reference=r==='gate'?'reference-gate':'reference';byId('case-title').textContent=c.id;byId('reference-label').textContent=r==='gate'?'RGB do gate: alpha descartado. Caixa = localização do zoom.':'Vista de produto: alpha sobre branco. Caixa = localização do zoom.';byId('preview-reference').src=c.images[r==='gate'?'reference-gate-context':'reference-context'];byId('preview-normal').src=c.images.normal;byId('preview-start').src=c.images.start;
+for(const n of ['normal','start']){byId('diff-'+n).src=c.images['diff-'+n+'-'+r];byId('raw-'+n).href=c.images['diff-'+n+'-'+r+'-raw'];byId('zoom-'+n).src=c.images[n+'-zoom'];byId('zoom-diff-'+n).href=c.images['diff-'+n+'-'+r+'-zoom']}
+byId('zoom-reference').src=c.images[reference+'-zoom'];byId('native-image').src=c.images[native==='reference'?reference:native];byId('native-image').width=c.size[0];byId('native-image').height=c.size[1];byId('zoom-label').textContent='Recorte nativo '+c.roi.crop_native.join(', ')+'; faixa com pixels diferentes na composição + 2 px de contexto. Raster ampliado por nearest; SVGs = recortes 8× salvos.';byId('changed-mask').href=c.images['changed-zoom-mask'];byId('case-board').href=c.comparison;byId('notes').replaceChildren();['improves','worsens','coverage','geometry','contact_topology','visibility'].forEach(k=>{const li=document.createElement('li');li.textContent=c.notes[k];byId('notes').append(li)});document.querySelectorAll('[data-native]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.native===native)))}
+pick.addEventListener('change',show);mode.addEventListener('change',show);document.querySelectorAll('[data-native]').forEach(b=>b.addEventListener('click',()=>{native=b.dataset.native;show()}));byId('copy-decisions').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(byId('decision-text').value);byId('copy-status').textContent='Escolhas copiadas.'}catch(e){byId('decision-text').focus();byId('decision-text').select();byId('copy-status').textContent='Seleção pronta; use Ctrl+C.'}});writeChoices();show();
+})();
+</script>
+</body></html>

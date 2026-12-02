@@ -25,9 +25,19 @@ def vectorize_image(
     *,
     simplify_colors: bool = True,
     filter_speckle: int = VTRACER_FILTER_SPECKLE,
+    use_oracle: bool = False,
 ) -> Path:
     """Pre-processa uma imagem raster e grava o SVG gerado pelo VTracer."""
     image = preprocess_image(input_path)
+    if use_oracle:
+        if not simplify_colors:
+            raise ValueError("O perfil frozen-oracle requer a composição final com simplificação de cores.")
+        from src.oracle.pipeline import convert
+        approved_svg, _ = convert(image, filter_speckle)
+        if approved_svg is not None:
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            output_path.write_text(approved_svg, encoding="utf-8")
+            return output_path
     pixels = list(image.get_flattened_data())
 
     svg = vtracer.convert_pixels_to_svg(

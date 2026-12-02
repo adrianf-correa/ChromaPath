@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "status": "source-plan-only-not-a-validated-renderer-build",
+  "production_approved": false,
+  "expected_candidate_sha256": "e4b58f644f84ecf29d480bf1a4ee6e974ef3c6d7047104c7dd84604170c502f5",
+  "sharp": "0.35.4",
+  "vips": "8.18.6",
+  "aom_target": "3.14.1",
+  "aom_current_linux": "3.15.0",
+  "upstream_recipe_commit": "6e5971d333377743163edc3ad9e5d0b897abcbc9",
+  "minimum_rust_for_frozen_librsvg": "1.92.0",
+  "minimum_cargo_c_for_frozen_librsvg": "0.10.10",
+  "sources": [
+    {
+      "name": "libaom-3.14.1.tar.gz",
+      "url": "https://storage.googleapis.com/aom-releases/libaom-3.14.1.tar.gz",
+      "bytes": 6368868,
+      "sha256": "44bf90dbd23e734d50e70a8c41c285193922938bd0d3bc2ee56764d181d55ef5"
+    },
+    {
+      "name": "librsvg-2.62.91.tar.xz",
+      "url": "https://download.gnome.org/sources/librsvg/2.62/librsvg-2.62.91.tar.xz",
+      "bytes": 6766696,
+      "sha256": "6caeae129d40dd88f8ec49436fd89bfe4ada716a125187a7fa0def8fcaa0b250"
+    },
+    {
+      "name": "versions.properties",
+      "url": "https://raw.githubusercontent.com/lovell/sharp-libvips/6e5971d333377743163edc3ad9e5d0b897abcbc9/versions.properties",
+      "sha256": "02253a2d39a6b1cfd2c1deacb0947f7d2a3398a522236f7efc4d57e82cbfe980"
+    },
+    {
+      "name": "posix.sh",
+      "url": "https://raw.githubusercontent.com/lovell/sharp-libvips/6e5971d333377743163edc3ad9e5d0b897abcbc9/build/posix.sh",
+      "sha256": "230a0b344ba78116c8dd230383141b1d3498fceeb8f5320c0b573ebf67a61267"
+    },
+    {
+      "name": "linux-x64-Dockerfile",
+      "url": "https://raw.githubusercontent.com/lovell/sharp-libvips/6e5971d333377743163edc3ad9e5d0b897abcbc9/platforms/linux-x64/Dockerfile",
+      "sha256": "1e8bc3981c8f1718cd99ea4fcd6d2e511afb9969f2fe3e0d2dc1ebf5a338a6e3"
+    }
+  ],
+  "limitations": [
+    "No official examined Linux bundle matches the entire frozen version dictionary.",
+    "AOM is static in the current libvips binary; installing libaom alone cannot align Sharp.",
+    "This lock pins inspected source artifacts, not all native and Cargo build inputs.",
+    "The upstream recipe uses a floating nightly and cargo update --workspace; it must not be run as a reproducible build unchanged.",
+    "No new toolchain installation, renderer activation or production lock replacement is authorized by this file."
+  ]
+}

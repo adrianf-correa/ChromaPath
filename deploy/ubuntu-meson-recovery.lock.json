@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "purpose": "isolated build helper recovery, not renderer or production dependency modernization",
+  "system_meson_to_preserve": "1.10.1",
+  "meson": {
+    "version": "1.11.0",
+    "filename": "meson-1.11.0-py3-none-any.whl",
+    "url": "https://files.pythonhosted.org/packages/08/84/1ae2022a3562ac011c80c090e387a07e189d077b01fe58a266759b8fc2ff/meson-1.11.0-py3-none-any.whl",
+    "sha256": "9774eb62bbf2cb8043aa3feb771c09b510d112c0c382221e29aea7453ecce753",
+    "bytes": 1078425,
+    "requires_python": ">=3.7",
+    "wheel_tag": "py3-none-any",
+    "mandatory_transitive_packages": [],
+    "extras_not_selected": ["ninja", "progress", "typing"]
+  },
+  "project": "/home/adrian/chromapath-vm/ChromaPath-validation",
+  "work": "/home/adrian/chromapath-native-alignment-20261014",
+  "original_kit": "/home/adrian/chromapath-native-transfer-20261014-7c63e23efc8644f2843760efd16e5d1e/native-kit",
+  "reviewed_prepare_sha256": "17266ed3df74234066fcd61dfc54ce2e610b8b4ceded1d7bfcadc85f9d678ccb",
+  "failed_build_report_sha256": "ac743d5a35eee271876948d59549cbe017178c592f4ea40f133049466d92f6d3",
+  "failed_build_log_sha256": "79c18fa64d38f21832d77983dd13303940f28aaf8af34299c02ae51258f640d1",
+  "prepare_only": true,
+  "resume_compilation_executed": false,
+  "runtime_activation_authorized": false,
+  "oracle_execution_authorized": false
+}

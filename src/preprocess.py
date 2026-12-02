@@ -581,7 +581,7 @@ def preprocess_colors(input_path: Path, output_path: Path) -> dict:
     }
 
 
-def preprocess_and_vectorize(input_path: Path, output_path: Path) -> Path:
+def preprocess_and_vectorize(input_path: Path, output_path: Path, *, use_oracle: bool = False) -> Path:
     """Pre-processa em um arquivo temporario e gera somente o SVG final."""
     with TemporaryDirectory(prefix="raster2svg-") as temporary_directory:
         temporary_image = Path(temporary_directory) / "preprocessed.png"
@@ -590,6 +590,7 @@ def preprocess_and_vectorize(input_path: Path, output_path: Path) -> Path:
             temporary_image,
             output_path,
             filter_speckle=report["filter_speckle"],
+            **({"use_oracle": True} if use_oracle else {}),
         )
 
 

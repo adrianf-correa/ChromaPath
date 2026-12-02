@@ -10,6 +10,8 @@ from tools.splice_canonical_sampling_audit import (canonical_cycle, canonical_sa
                                                    geometric_vertices)
 from tools.splice_event_budget_audit import budget_samples, describe_events, event_set
 from tools.splice_joint_event_audit import longest_gap_midpoint, points_at_arc
+from tools.splice_metric_divergence_audit import profile
+from tools.splice_context_mask_audit import contextual_path, locate
 import numpy as np
 
 
@@ -152,6 +154,29 @@ class SpliceDiagnosticsTests(unittest.TestCase):
                               [4.0, 7.0], [0.0, 10.0]])
         self.assertEqual(stroke_raster(straight, physical)["symmetric_area"], 0)
         self.assertGreater(stroke_raster(bulging, physical)["symmetric_area"], 0)
+
+    def test_continuous_diagnostic_is_physical_under_reversal_and_insertions(self):
+        physical = np.asarray([[0.0, 0.0], [2.0, 1.0], [4.0, 0.0]])
+        controls = np.asarray([[0.0, 0.0], [1.0, 1.4],
+                               [3.0, 1.4], [4.0, 0.0]])
+        direct = profile(controls, physical)
+        reverse = profile(controls[::-1].copy(), physical[::-1].copy())
+        dense = variants(physical)['all_edges_midpoint'][0]
+        inserted = profile(controls, geometric_vertices(dense))
+        for key in ('bidirectional_max', 'absolute_area_proxy'):
+            self.assertAlmostEqual(direct[key], reverse[key], places=8)
+            self.assertAlmostEqual(direct[key], inserted[key], places=8)
+        self.assertAlmostEqual(direct['forward']['mean'], reverse['forward']['mean'], places=8)
+
+    def test_contextual_path_replaces_only_contiguous_subarc(self):
+        path = np.asarray([[0., 0.], [2., 0.], [2., 2.], [0., 2.]])
+        segment = np.asarray([[2., 2.], [0., 2.], [0., 0.]])
+        ordered, start = locate(path, segment)
+        controls = np.asarray([[2., 2.], [2., 3.], [0., 3.], [0., 0.]])
+        replaced = contextual_path(ordered, start, len(segment), controls)
+        np.testing.assert_allclose(replaced[0], segment[0])
+        np.testing.assert_allclose(replaced[2048], segment[-1])
+        np.testing.assert_allclose(replaced[-1], [2., 0.])
 
 
 if __name__ == "__main__":

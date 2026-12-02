@@ -64,6 +64,24 @@ python main.py "samples/minha-imagem.png" --output "outputs/resultado.svg"
 
 ## Como funciona
 
+### Perfil aprovado de integração controlada
+
+O fluxo padrão acima permanece intacto. O perfil geométrico aprovado pode ser
+ativado explicitamente com `--frozen-oracle`; requer o runtime adicional
+verificado (Node/Sharp, WASM e fitter interno do servidor).
+
+```powershell
+python -m tools.prepare_oracle_integration
+python main.py "samples/minha-imagem.png" --frozen-oracle
+```
+
+Essa preparação reutiliza os artefatos congelados deste ambiente local; não
+é um instalador público nem uma versão desktop `.exe`.
+Arquitetura, dependências, limites e evidências estão em
+[Integração controlada do oracle](docs/oracle-architecture.md).
+O perfil não foi ativado automaticamente na API web. O custo das 27
+comparações por imagem deve ser considerado antes de ampliar a ativação.
+
 ```text
 Imagem raster
     ↓

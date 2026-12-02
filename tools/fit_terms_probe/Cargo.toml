@@ -1,0 +1,9 @@
+[package]
+name = "chromapath-fit-terms-probe"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+flo_curves = "=0.3.1"
+visioncortex = { path = "../../outputs/backend-investigation/circular-splice-source-verified/visioncortex-0.8.10" }

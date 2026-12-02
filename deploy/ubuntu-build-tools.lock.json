@@ -1,0 +1,87 @@
+{
+  "schema": 1,
+  "status": "manual-Ubuntu-native-prerequisites-confirmed-source-preparation-next",
+  "authorized_by_user": "Vambora, after explicit request for additional isolated Rust and missing build helpers",
+  "existing_rust_to_preserve": "1.90.0-x86_64-unknown-linux-gnu",
+  "rust": {
+    "toolchain": "1.92.0-x86_64-unknown-linux-gnu",
+    "profile": "minimal",
+    "change_default": false,
+    "update_rustup": false,
+    "manual_installation_evidence": "User screenshot: 1.92.0 installed; subsequent toolchain list retains 1.90.0 as active/default",
+    "official_manifest_url": "https://static.rust-lang.org/dist/channel-rust-1.92.0.toml",
+    "official_manifest_sha256": "b2a49624353173ecdacf59c158c00929300606e1963f6e4609fb483a508402d0",
+    "release_date": "2025-12-11",
+    "components": {
+      "rustc": {
+        "url": "https://static.rust-lang.org/dist/2025-12-11/rustc-1.92.0-x86_64-unknown-linux-gnu.tar.xz",
+        "sha256": "78b2dd9c6b1fcd2621fa81c611cf5e2d6950690775038b585c64f364422886e0"
+      },
+      "rust-std": {
+        "url": "https://static.rust-lang.org/dist/2025-12-11/rust-std-1.92.0-x86_64-unknown-linux-gnu.tar.xz",
+        "sha256": "5f106805ed86ebf8df287039e53a45cf974391ef4d088c2760776b05b8e48b5d"
+      },
+      "cargo": {
+        "url": "https://static.rust-lang.org/dist/2025-12-11/cargo-1.92.0-x86_64-unknown-linux-gnu.tar.xz",
+        "sha256": "e5e12be2c7126a7036c8adf573078a28b92611f5767cc9bd0a6f7c83081df103"
+      }
+    }
+  },
+  "cargo_c": {
+    "version": "0.10.10+cargo-0.86.0",
+    "release_tag": "v0.10.10",
+    "url": "https://github.com/lu-zero/cargo-c/releases/download/v0.10.10/cargo-c-x86_64-unknown-linux-musl.tar.gz",
+    "archive_bytes": 49958710,
+    "archive_sha256": "11b9ac271b3ac1a429acb62e0c346affe7e75be67af74f5bd61f9ae45a76f82d",
+    "isolated_prefix_relative_to_user_home": "chromapath-build-tools/cargo-c-0.10.10",
+    "no_global_cargo_install_or_PATH_edit": true,
+    "native_runtime_execution": "confirmed_by_user_screenshot: cargo-c 0.10.10+cargo-0.86.0",
+    "members": {
+      "cargo-capi": "c81028b06c58f060e00bd18dd1b3b89f90b2a97ccffb133eab66787953fe536b",
+      "cargo-cbuild": "082c809c3a3ab39774ed43eb903f4caec828ec48b4edc0ef8aed028cbcb4addf",
+      "cargo-cinstall": "253a1af0814321f291ec0d07497aa6af633d91833aae1f82f71e4bee242de210",
+      "cargo-ctest": "ffc4ce06b61d898f8cd2d3891e85d9c2b572bd62fbf9071080eee557581dc3a2"
+    },
+    "inspection": "Official release archive inspected on Windows; four regular ELF64 x86_64 executables without PT_INTERP. User subsequently verified archive SHA256, extracted privately and executed cargo-cbuild --version inside Ubuntu. Not installed or executed by the Windows agent."
+  },
+  "ubuntu_packages_to_plan": [
+    "cmake", "nasm", "meson", "ninja-build", "pkgconf", "autoconf", "automake", "gperf"
+  ],
+  "ubuntu_package_versions": {
+    "m4": "1.4.21-1",
+    "autoconf": "2.72-3.1ubuntu2",
+    "autotools-dev": "20240727.1build1",
+    "automake": "1:1.18.1-3build1",
+    "cmake-data": "4.2.3-2ubuntu2",
+    "libjsoncpp26": "1.9.6-5",
+    "librhash1": "1.4.6-1.1",
+    "cmake": "4.2.3-2ubuntu2",
+    "gperf": "3.3-1",
+    "libpkgconf7": "2.5.1-4",
+    "ninja-build": "1.13.2-1",
+    "meson": "1.10.1-1ubuntu2",
+    "nasm": "3.01-1",
+    "pkgconf-bin": "2.5.1-4",
+    "pkgconf": "2.5.1-4"
+  },
+  "apt_simulation_received": {
+    "source": "Two user screenshots from the Ubuntu VM, not executed by this agent",
+    "upgraded": 0,
+    "new_packages": 15,
+    "removed": 0,
+    "not_upgraded": 202,
+    "real_installation_confirmed": false,
+    "live_plan_must_still_be_checked_before_confirmation": true
+  },
+  "apt_policy": "simulate first, no removals or upgrades of installed packages; no distro upgrade",
+  "apt_manual_installation_evidence": {
+    "source": "User reports completion and supplies dpkg -l screenshot with ii for these nine packages",
+    "verified_packages": ["autoconf", "automake", "autotools-dev", "cmake", "gperf", "meson", "nasm", "ninja-build", "pkgconf"],
+    "remaining_six_transitive_versions": "Pinned from prior simulation; next preparation records dpkg-query versions without reinstalling",
+    "old_simulation_fields_are_historical": true
+  },
+  "pin_correction": "Re-reading the original user simulation screenshot confirms autotools-dev=20240727.1build1; the earlier transcription omitted build1. Corrected in plan/helper/docs, not executed by this agent.",
+  "renderer_or_candidate_changed": false,
+  "oracle_parity_executed": false,
+  "production_approved": false
+}

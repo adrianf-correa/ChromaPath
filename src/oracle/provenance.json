@@ -1,0 +1,174 @@
+{
+  "candidate_sha256": "e4b58f644f84ecf29d480bf1a4ee6e974ef3c6d7047104c7dd84604170c502f5",
+  "artifacts": {
+    "backend.wasm": "e20187082a9e9aaadef884f4e787546b575552c5a83a599a836edb67b6d6aafe",
+    "fitter.exe": "82422e2f6d0979b2e2bbade95642a8f87ff1da6fb98de5003394988ca31656c7"
+  },
+  "node_sha256": "58e74bf02fc5bbacc41dcb8bef089961cd5bddd37830b87784e4fc624d145d1f",
+  "renderer_versions": {
+    "aom": "3.14.1",
+    "archive": "3.8.9",
+    "cairo": "1.18.4",
+    "cgif": "0.5.3",
+    "exif": "0.6.26",
+    "expat": "2.8.3",
+    "ffi": "3.8.0",
+    "fontconfig": "2.18.3",
+    "freetype": "2.14.3",
+    "fribidi": "1.0.16",
+    "glib": "2.89.4",
+    "harfbuzz": "14.3.1",
+    "heif": "1.23.2",
+    "highway": "1.4.0",
+    "imagequant": "2.4.1",
+    "lcms": "2.19.1",
+    "mozjpeg": "0826579",
+    "pango": "1.58.2",
+    "pixman": "0.46.4",
+    "png": "1.6.58",
+    "proxy-libintl": "0.5",
+    "rsvg": "2.62.91",
+    "tiff": "4.7.2",
+    "uhdr": "2.0.2",
+    "vips": "8.18.6",
+    "webp": "1.6.0",
+    "xml2": "2.15.3",
+    "zlib-ng": "2.3.3",
+    "sharp": "0.35.4"
+  },
+  "protocol": {
+    "metric": "Same full-image RGB MSE against prepared native image, equal weights",
+    "scales": [
+      2,
+      4,
+      8
+    ],
+    "phases_high_resolution_pixels": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.5,
+        0.0
+      ],
+      [
+        0.0,
+        0.5
+      ],
+      [
+        0.5,
+        0.5
+      ],
+      [
+        0.25,
+        0.25
+      ],
+      [
+        0.75,
+        0.75
+      ],
+      [
+        0.25,
+        0.75
+      ],
+      [
+        0.75,
+        0.25
+      ]
+    ],
+    "primary_padding_high_resolution_pixels": 1,
+    "integer_origin_control_padding": 3,
+    "integer_origin_control_phase": [
+      0.5,
+      0.5
+    ],
+    "geometry": "Unchanged original paths/fills/order/transforms, nested at native (0,0) with original clipping",
+    "sampling": "Padded viewport starts at -(padding+phase)/scale; scene coordinates unchanged",
+    "integration": "Exact overlap areas of native footprints with piecewise constant high-res RGB cells, float64",
+    "statistics": "Observed descriptive population SD (ddof=0); no confidence interval or random sampling",
+    "diagnostics": "Absolute per-candidate intervals versus paired same-realization margins; no global margin threshold",
+    "new_geometric_candidates": 0,
+    "new_fits": 0,
+    "production_policy": false
+  },
+  "functions": {
+    "length_data": {
+      "source": "tools/splice_resampling_audit.py",
+      "ast_sha256": "a407415a4ab319a29a4fd9af469e58e0668d317e9dd2837d2722fa32283e2565"
+    },
+    "turn_at": {
+      "source": "tools/splice_resampling_audit.py",
+      "ast_sha256": "c494aa8b2621eabb0f1637dde7e4290e6b6e22df103cd5a347bc6e9d29b57082"
+    },
+    "geometric_vertices": {
+      "source": "tools/splice_canonical_sampling_audit.py",
+      "ast_sha256": "a8e3a459657f513efb747c4ef2518f7b60e7c8be3449442bf38b0d05936f6a27"
+    },
+    "distance_to_other_contours": {
+      "source": "tools/splice_event_budget_audit.py",
+      "ast_sha256": "bad2123ca2d3a85c4c3c157326f6755e33484d18e52ca339ab1ea1b8631c8bc6"
+    },
+    "describe_events": {
+      "source": "tools/splice_event_budget_audit.py",
+      "ast_sha256": "95fa3266e057c7c79e0c875586fc532fe7724154a2f7b67a8b042834ce8af85e"
+    },
+    "trace_groups": {
+      "source": "tools/splice_composite_context_audit.py",
+      "ast_sha256": "3f99b0c93e271fe2b2ab0707f0e47f130f47c6b41e82432b1474a3133eecdfb7"
+    },
+    "svg_parts": {
+      "source": "tools/splice_composite_context_audit.py",
+      "ast_sha256": "e37c2301cf683e483c50be0614b1201636e031ce845fc6c92316de08cee66934"
+    },
+    "values": {
+      "source": "tools/splice_composite_context_audit.py",
+      "ast_sha256": "aa3f43ffac5c4fc436007cabd11167253cb2ef13533b1ad780eb9ff28464baea"
+    },
+    "backend_retract": {
+      "source": "tools/splice_composite_context_audit.py",
+      "ast_sha256": "9abff757ea724f762467650a1690d3254eb953fac2ca5c865c09915147300d8e"
+    },
+    "replace_command": {
+      "source": "tools/splice_composite_context_audit.py",
+      "ast_sha256": "29f5b6fb193176a9374c25bdcbc8c3963ff3a734819fcb91084a7b98c8b1bf56"
+    },
+    "tangent_choice": {
+      "source": "tools/splice_tangent_oracle_audit.py",
+      "ast_sha256": "388af639ae0075ce1970de81ad7ae9b437be62981b3e2fda9a4d8e55bd5347bb"
+    },
+    "observe": {
+      "source": "tools/splice_pre_gap_fit_audit.py",
+      "ast_sha256": "3620cd3711ba383c0049d1f8ba0c3e963ba244a812b091c28e66308369300d6a"
+    },
+    "sampling_svg": {
+      "source": "tools/splice_raster_sampling_audit.py",
+      "ast_sha256": "7861f3e7332516188fb5ee4da95a0dd45548b04c37376919de0261eb13bc68fb"
+    },
+    "integrate_cells": {
+      "source": "tools/splice_raster_sampling_audit.py",
+      "ast_sha256": "de27b920b0c3f7e5c1110cc6398f1dba8ba96515843a947039c40dd258103616"
+    },
+    "distribution": {
+      "source": "tools/splice_raster_sampling_audit.py",
+      "ast_sha256": "31ad49babf0df20d0864e12da0494599ee10c559cf530b9d9ed777470d2547f6"
+    },
+    "comparisons": {
+      "source": "tools/splice_raster_sampling_audit.py",
+      "ast_sha256": "be3050f78d4a5a24ce8f36cb502583cdc5b21c1a60461eb467bc674530c67d91"
+    },
+    "mse": {
+      "source": "tools/splice_raster_stability_audit.py",
+      "ast_sha256": "a8b621e4673a5f22d7b5502ae761769d7cdcc34dfe4fdb4c715c4db7384e1629"
+    },
+    "rankings": {
+      "source": "tools/splice_raster_stability_audit.py",
+      "ast_sha256": "b220fa7df4a5a3ae45788389ecf7214b447082a6136b99d698ce2e7347ae7c4c"
+    },
+    "integrate_bands": {
+      "source": "tools/gate_strip_infrastructure.py",
+      "ast_sha256": "1b82764088da25caa4fbe2e0d45aa688371b4adf46a99920c7b170a7a3e80324"
+    }
+  },
+  "runtime_note": "Exact local frozen x64 Windows fitter; this is server/development tooling, not a user-facing .exe."
+}

@@ -1,0 +1,2 @@
+# Optional provider adapter only; not required by the legacy/local private app.
+render==1.2.0
