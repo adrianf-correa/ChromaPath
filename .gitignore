@@ -8,3 +8,5 @@ samples/*
 !samples/README.md
 !samples/fixtures/
 !samples/fixtures/*.png
+.pyc
+.env
